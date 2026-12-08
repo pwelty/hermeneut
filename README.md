@@ -1,9 +1,13 @@
 # Hermeneut
 
-A private website for reading and searching the documentation spread across all your projects. Point it at a folder of
-project folders and it finds every Markdown, HTML and plain-text file in them, indexes them, and gives you one place to
-search, browse, read and save views across the lot. Your files stay where they are and stay the authority: Hermeneut
-never adds metadata to them, and in projects mode it never writes to them at all.
+A private website for reading and searching your documents, however you organize them. Point it at a folder and each
+folder inside it becomes a collection: a project, a repository, a client, a course, a year, whatever you keep apart.
+Hermeneut finds every Markdown, HTML and plain-text file in them, indexes them, and gives you one place to search,
+browse, read and save views across the lot. Your files stay where they are and stay the authority: Hermeneut never
+adds metadata to them, and when it reads plain folders it never writes to them at all.
+
+Because it works on folders, it's a natural fit for a directory of projects and repos, which is what it was first
+built for. It works just as well for any other way you file things.
 
 ![Searching for "how to" across five made-up projects](docs/screenshots/search.png)
 
@@ -11,8 +15,9 @@ never adds metadata to them, and in projects mode it never writes to them at all
   the matching words highlighted. Every result says which project and file it came from.
 - **Your metadata, not ours.** Tags and dates come only from the files themselves: Markdown front matter, HTML
   `<meta name="keywords">`, or a `Tags: a, b` first line in a text file. Nothing is inferred or invented.
-- **Projects come and go by themselves.** Each folder under the root is a project. A new folder is picked up within
-  a couple of minutes; a `hermeneut-exclude.txt` keeps a project out; a `hermeneut.conf` adds or trims files.
+- **Folders come and go by themselves.** Each folder under the root shows up on its own (the app calls them
+  projects). A new folder is picked up within a couple of minutes; a `hermeneut-exclude.txt` keeps one out; a
+  `hermeneut.conf` adds or trims files.
 - **Made for AI agents too.** A versioned JSON API with scoped, revocable tokens lets an agent enumerate sources, page
   through every result and read whole documents, and it reports what the agent couldn't see.
 

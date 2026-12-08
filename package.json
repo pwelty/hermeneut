@@ -1,7 +1,7 @@
 {
   "name": "hermeneut",
   "version": "1.0.0",
-  "description": "A private website for reading and searching the documentation across all your projects",
+  "description": "A private website for reading and searching your documents, however you organize them",
   "license": "AGPL-3.0-or-later",
   "author": "Paul Welty (https://www.paulwelty.com)",
   "repository": {
