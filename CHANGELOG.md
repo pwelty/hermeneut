@@ -29,10 +29,9 @@ where it arrived.
 - Roles (reader, editor, admin), per-source grants, scoped and revocable agent tokens, and an audit log.
 - A versioned JSON API with an OpenAPI description, built for AI agents: coverage and inaccessible sources are
   reported, so an agent knows when it hasn't seen everything.
-- Health endpoints, Prometheus metrics with alert rules and a Grafana dashboard, online backups with checksums, and
-  restore.
-- A Docker Compose deployment for a tailnet: a Tailscale sidecar for HTTPS and sign-in, a copier that reads projects
-  from a read-only Samba share, and pull-based automatic deploys with backup and rollback.
+- A health endpoint, Prometheus-style metrics, and online backup and restore with checksums.
+- An optional example deployment (Docker Compose, Tailscale sign-in, a read-only Samba copier, monitoring rules and
+  pull-based automatic deploys) in `deploy/` and `docs/DEPLOY.md`. How you host Hermeneut is up to you.
 
 ### Housekeeping
 - minimatch updated to 11.0.12 for a low-severity advisory (GHSA-3924-r96c-gp9w); `npm audit` is clean.

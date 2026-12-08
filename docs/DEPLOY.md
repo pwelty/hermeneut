@@ -1,11 +1,14 @@
 # Deploying Hermeneut
 
-There are two ways to run Hermeneut for real.
+How you host Hermeneut is your choice: it's a Node app with a SQLite file, so anything that can run Node and keep a
+folder will do. Monitoring, backups, sign-in and deploys are yours to set up the way you already do them; Hermeneut
+gives you a health endpoint (`/health/ready`), Prometheus-style metrics (`/metrics`) and an online `backup` command to
+hook into. This page is tips plus one worked example, which you can copy, adapt or ignore.
 
 - **On your own computer**, over a folder of projects: `npm run projects -- --root ~/Projects`. It binds to
   `127.0.0.1` and signs you in as yourself. Nothing else is needed; see the README.
-- **On a server, for your tailnet**, as described here: a small Docker Compose project that is reachable only over
-  [Tailscale](https://tailscale.com), signs people in by their Tailscale identity, and reads your projects from a
+- **Example: on a server, for your tailnet**, as described below: a small Docker Compose project reachable only
+  over [Tailscale](https://tailscale.com), signs people in by their Tailscale identity, and reads your projects from a
   read-only Samba share on the machine that holds them. Everything for it is in [`deploy/tailscale/`](../deploy/tailscale/).
 
 ## How the server install fits together
