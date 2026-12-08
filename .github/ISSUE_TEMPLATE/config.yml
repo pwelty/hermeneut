@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/pwelty/hermeneut/security/advisories/new
+    about: Please don't open a public issue for anything that could put people's data at risk.

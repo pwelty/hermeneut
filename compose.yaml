@@ -1,0 +1,39 @@
+# Private deployment recipe. The web container publishes only on the host loopback; Tailscale Serve on
+# the host terminates TLS and injects the verified Tailscale-User-Login header.
+#   export HERMENEUT_BUILD_SHA=$(git rev-parse HEAD)   # same shell for build and up, so the image tag matches
+#   docker compose build
+#   docker compose run --rm web node src/cli.ts admin bootstrap --identity you@example.com
+#   docker compose up -d
+#   tailscale serve --bg --https=443 http://127.0.0.1:3000
+# Note: with Docker port publishing the app sees the bridge gateway, not 127.0.0.1, so this recipe uses
+# host networking to keep the loopback-only identity boundary intact.
+services:
+  web:
+    build: { context: ., args: { HERMENEUT_BUILD_SHA: "${HERMENEUT_BUILD_SHA:-unknown}" } }
+    image: hermeneut:${HERMENEUT_BUILD_SHA:-dev}
+    network_mode: host
+    env_file: .env
+    environment: { HERMENEUT_HOST: 127.0.0.1 }
+    volumes:
+      - hermeneut-data:/data
+      - ./config:/config            # sources.yaml read-only by policy; views.yaml written by the UI
+      # - /srv/notes:/srv/notes:ro  # each registered folder root, read-only
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+  worker:
+    image: hermeneut:${HERMENEUT_BUILD_SHA:-dev}
+    command: ["node", "src/cli.ts", "worker"]
+    network_mode: host
+    env_file: .env
+    volumes: [hermeneut-data:/data, ./config:/config]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    depends_on: [web]
+volumes:
+  hermeneut-data: {}

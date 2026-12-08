@@ -1,0 +1,298 @@
+# promtool test rules hermeneut.rules.test.yml
+# Healthy, failure, recovery and missing-series cases for every Hermeneut alert.
+rule_files:
+  - hermeneut.rules.yml
+evaluation_interval: 30s
+tests:
+  # Healthy: nothing fires
+  - interval: 30s
+    input_series:
+      - { series: "up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_database_up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_worker_heartbeat_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "3x60" }
+      - { series: "hermeneut_queue_oldest_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "0x60" }
+      - { series: "hermeneut_mirror_last_sync_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "60x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"unavailable\"}", values: "0x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"fresh\"}", values: "110x60" }
+      - { series: "hermeneut_documents{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "8000x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"2xx\"}", values: "0+10x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"5xx\"}", values: "0x60" }
+      - { series: "job_last_success_unixtime_seconds{batch=\"hermeneut-backup\", host=\"backup-host\", job=\"node\"}", values: "1x60" }
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: HermeneutMetricsScrapeFailing
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: HermeneutMetricsMissing
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: HermeneutDatabaseNotReady
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: HermeneutScannerStalled
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: HermeneutScanBacklog
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: HermeneutCopyStale
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: HermeneutSourcesUnavailable
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: HermeneutIndexEmpty
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: HermeneutServerErrors
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: HermeneutBackupHeartbeatMissing
+        exp_alerts: []
+  # HermeneutMetricsScrapeFailing: fires on failure, clears on recovery
+  - interval: 30s
+    input_series:
+      - { series: "up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "0x20 1x40" }
+      - { series: "hermeneut_database_up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_worker_heartbeat_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "3x60" }
+      - { series: "hermeneut_queue_oldest_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "0x60" }
+      - { series: "hermeneut_mirror_last_sync_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "60x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"unavailable\"}", values: "0x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"fresh\"}", values: "110x60" }
+      - { series: "hermeneut_documents{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "8000x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"2xx\"}", values: "0+10x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"5xx\"}", values: "0x60" }
+      - { series: "job_last_success_unixtime_seconds{batch=\"hermeneut-backup\", host=\"backup-host\", job=\"node\"}", values: "1x60" }
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HermeneutMetricsScrapeFailing
+        exp_alerts:
+          - exp_labels: {"severity": "critical", "service": "hermeneut", "job": "hermeneut", "instance": "hermeneut.example-tailnet.ts.net"}
+            exp_annotations: {"summary": "Prometheus cannot scrape Hermeneut's metrics", "description": "The scrape of hermeneut.example-tailnet.ts.net has failed for 2 minutes. Hermeneut may be down, unreachable over the tailnet, or refusing the scrape token.", "runbook": "docs/MONITORING.md#hermeneutmetricsscrapefailing"}
+      - eval_time: 29m
+        alertname: HermeneutMetricsScrapeFailing
+        exp_alerts: []
+  # HermeneutDatabaseNotReady: fires on failure, clears on recovery
+  - interval: 30s
+    input_series:
+      - { series: "up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_database_up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "0x20 1x40" }
+      - { series: "hermeneut_worker_heartbeat_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "3x60" }
+      - { series: "hermeneut_queue_oldest_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "0x60" }
+      - { series: "hermeneut_mirror_last_sync_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "60x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"unavailable\"}", values: "0x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"fresh\"}", values: "110x60" }
+      - { series: "hermeneut_documents{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "8000x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"2xx\"}", values: "0+10x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"5xx\"}", values: "0x60" }
+      - { series: "job_last_success_unixtime_seconds{batch=\"hermeneut-backup\", host=\"backup-host\", job=\"node\"}", values: "1x60" }
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HermeneutDatabaseNotReady
+        exp_alerts:
+          - exp_labels: {"severity": "critical", "service": "hermeneut", "job": "hermeneut", "instance": "hermeneut.example-tailnet.ts.net"}
+            exp_annotations: {"summary": "Hermeneut cannot read its database", "description": "The SQLite database has not answered for 2 minutes. Search and reading fail.", "runbook": "docs/MONITORING.md#hermeneutdatabasenotready"}
+      - eval_time: 29m
+        alertname: HermeneutDatabaseNotReady
+        exp_alerts: []
+  # HermeneutScannerStalled: fires on failure, clears on recovery
+  - interval: 30s
+    input_series:
+      - { series: "up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_database_up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_worker_heartbeat_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "400x20 3x40" }
+      - { series: "hermeneut_queue_oldest_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "0x60" }
+      - { series: "hermeneut_mirror_last_sync_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "60x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"unavailable\"}", values: "0x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"fresh\"}", values: "110x60" }
+      - { series: "hermeneut_documents{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "8000x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"2xx\"}", values: "0+10x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"5xx\"}", values: "0x60" }
+      - { series: "job_last_success_unixtime_seconds{batch=\"hermeneut-backup\", host=\"backup-host\", job=\"node\"}", values: "1x60" }
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HermeneutScannerStalled
+        exp_alerts:
+          - exp_labels: {"severity": "critical", "service": "hermeneut", "job": "hermeneut", "instance": "hermeneut.example-tailnet.ts.net"}
+            exp_annotations: {"summary": "Hermeneut's scanner has stopped", "description": "The scan scheduler renews its lease every 5 seconds; it has not for over 5 minutes. Pages still load but nothing new is indexed.", "runbook": "docs/MONITORING.md#hermeneutscannerstalled"}
+      - eval_time: 29m
+        alertname: HermeneutScannerStalled
+        exp_alerts: []
+  # HermeneutScanBacklog: fires on failure, clears on recovery
+  - interval: 30s
+    input_series:
+      - { series: "up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_database_up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_worker_heartbeat_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "3x60" }
+      - { series: "hermeneut_queue_oldest_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "700x20 0x40" }
+      - { series: "hermeneut_mirror_last_sync_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "60x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"unavailable\"}", values: "0x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"fresh\"}", values: "110x60" }
+      - { series: "hermeneut_documents{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "8000x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"2xx\"}", values: "0+10x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"5xx\"}", values: "0x60" }
+      - { series: "job_last_success_unixtime_seconds{batch=\"hermeneut-backup\", host=\"backup-host\", job=\"node\"}", values: "1x60" }
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HermeneutScanBacklog
+        exp_alerts:
+          - exp_labels: {"severity": "warning", "service": "hermeneut", "job": "hermeneut", "instance": "hermeneut.example-tailnet.ts.net"}
+            exp_annotations: {"summary": "Hermeneut scans have been waiting for over 10 minutes", "description": "The oldest due scan has waited 11m 40s. Scans are stuck or far slower than usual.", "runbook": "docs/MONITORING.md#hermeneutscanbacklog"}
+      - eval_time: 29m
+        alertname: HermeneutScanBacklog
+        exp_alerts: []
+  # HermeneutCopyStale: fires on failure, clears on recovery
+  - interval: 30s
+    input_series:
+      - { series: "up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_database_up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_worker_heartbeat_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "3x60" }
+      - { series: "hermeneut_queue_oldest_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "0x60" }
+      - { series: "hermeneut_mirror_last_sync_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1000x20 60x40" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"unavailable\"}", values: "0x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"fresh\"}", values: "110x60" }
+      - { series: "hermeneut_documents{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "8000x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"2xx\"}", values: "0+10x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"5xx\"}", values: "0x60" }
+      - { series: "job_last_success_unixtime_seconds{batch=\"hermeneut-backup\", host=\"backup-host\", job=\"node\"}", values: "1x60" }
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HermeneutCopyStale
+        exp_alerts:
+          - exp_labels: {"severity": "warning", "service": "hermeneut", "job": "hermeneut", "instance": "hermeneut.example-tailnet.ts.net"}
+            exp_annotations: {"summary": "Hermeneut's copy of the projects is out of date", "description": "No full copy of the projects share has finished for over 15 minutes. Hermeneut keeps serving the last good copy, so documents may be stale. Usually the projects VM or its tailnet path is down.", "runbook": "docs/MONITORING.md#hermeneutcopystale"}
+      - eval_time: 29m
+        alertname: HermeneutCopyStale
+        exp_alerts: []
+  # HermeneutIndexEmpty: fires on failure, clears on recovery
+  - interval: 30s
+    input_series:
+      - { series: "up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_database_up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_worker_heartbeat_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "3x60" }
+      - { series: "hermeneut_queue_oldest_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "0x60" }
+      - { series: "hermeneut_mirror_last_sync_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "60x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"unavailable\"}", values: "0x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"fresh\"}", values: "110x60" }
+      - { series: "hermeneut_documents{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "0x30 8000x30" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"2xx\"}", values: "0+10x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"5xx\"}", values: "0x60" }
+      - { series: "job_last_success_unixtime_seconds{batch=\"hermeneut-backup\", host=\"backup-host\", job=\"node\"}", values: "1x60" }
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: HermeneutIndexEmpty
+        exp_alerts:
+          - exp_labels: {"severity": "critical", "service": "hermeneut", "job": "hermeneut", "instance": "hermeneut.example-tailnet.ts.net"}
+            exp_annotations: {"summary": "Hermeneut's index is empty", "description": "Hermeneut is running but has no documents, so every search comes back empty.", "runbook": "docs/MONITORING.md#hermeneutindexempty"}
+      - eval_time: 29m
+        alertname: HermeneutIndexEmpty
+        exp_alerts: []
+  # A scanner that never started and a copier that never finished
+  - interval: 30s
+    input_series:
+      - { series: "up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_database_up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_worker_heartbeat_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "-1x60" }
+      - { series: "hermeneut_queue_oldest_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "0x60" }
+      - { series: "hermeneut_mirror_last_sync_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "-1x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"unavailable\"}", values: "0x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"fresh\"}", values: "110x60" }
+      - { series: "hermeneut_documents{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "8000x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"2xx\"}", values: "0+10x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"5xx\"}", values: "0x60" }
+      - { series: "job_last_success_unixtime_seconds{batch=\"hermeneut-backup\", host=\"backup-host\", job=\"node\"}", values: "1x60" }
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HermeneutScannerStalled
+        exp_alerts:
+          - exp_labels: {"severity": "critical", "service": "hermeneut", "job": "hermeneut", "instance": "hermeneut.example-tailnet.ts.net"}
+            exp_annotations: {"summary": "Hermeneut's scanner has stopped", "description": "The scan scheduler renews its lease every 5 seconds; it has not for over 5 minutes. Pages still load but nothing new is indexed.", "runbook": "docs/MONITORING.md#hermeneutscannerstalled"}
+      - eval_time: 10m
+        alertname: HermeneutCopyStale
+        exp_alerts:
+          - exp_labels: {"severity": "warning", "service": "hermeneut", "job": "hermeneut", "instance": "hermeneut.example-tailnet.ts.net"}
+            exp_annotations: {"summary": "Hermeneut's copy of the projects is out of date", "description": "No full copy of the projects share has finished for over 15 minutes. Hermeneut keeps serving the last good copy, so documents may be stale. Usually the projects VM or its tailnet path is down.", "runbook": "docs/MONITORING.md#hermeneutcopystale"}
+  # Unavailable sources: quiet at 10 minutes, fires at 20
+  - interval: 30s
+    input_series:
+      - { series: "up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_database_up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_worker_heartbeat_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "3x60" }
+      - { series: "hermeneut_queue_oldest_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "0x60" }
+      - { series: "hermeneut_mirror_last_sync_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "60x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"unavailable\"}", values: "2x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"fresh\"}", values: "110x60" }
+      - { series: "hermeneut_documents{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "8000x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"2xx\"}", values: "0+10x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"5xx\"}", values: "0x60" }
+      - { series: "job_last_success_unixtime_seconds{batch=\"hermeneut-backup\", host=\"backup-host\", job=\"node\"}", values: "1x60" }
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HermeneutSourcesUnavailable
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: HermeneutSourcesUnavailable
+        exp_alerts:
+          - exp_labels: {"severity": "warning", "service": "hermeneut", "job": "hermeneut", "instance": "hermeneut.example-tailnet.ts.net", "status": "unavailable"}
+            exp_annotations: {"summary": "Some Hermeneut projects cannot be scanned", "description": "2 project source(s) have had no successful scan for 15 minutes. Their last good documents are still served.", "runbook": "docs/MONITORING.md#hermeneutsourcesunavailable"}
+  # Missing series: scrape target and backup heartbeat gone
+  - interval: 30s
+    input_series:
+      - { series: "hermeneut_database_up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_worker_heartbeat_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "3x60" }
+      - { series: "hermeneut_queue_oldest_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "0x60" }
+      - { series: "hermeneut_mirror_last_sync_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "60x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"unavailable\"}", values: "0x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"fresh\"}", values: "110x60" }
+      - { series: "hermeneut_documents{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "8000x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"2xx\"}", values: "0+10x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"5xx\"}", values: "0x60" }
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HermeneutMetricsMissing
+        exp_alerts:
+          - exp_labels: {"severity": "critical", "service": "hermeneut", "job": "hermeneut"}
+            exp_annotations: {"summary": "Hermeneut is no longer a Prometheus scrape target", "description": "No scrape results exist for job hermeneut, so every other Hermeneut alert is blind.", "runbook": "docs/MONITORING.md#hermeneutmetricsmissing"}
+      - eval_time: 20m
+        alertname: HermeneutBackupHeartbeatMissing
+        exp_alerts:
+          - exp_labels: {"severity": "warning", "service": "hermeneut", "batch": "hermeneut-backup"}
+            exp_annotations: {"summary": "Hermeneut's backup heartbeat has disappeared", "description": "The series that says when the nightly backup last succeeded is gone, so the stale-backup alert can no longer fire.", "runbook": "docs/MONITORING.md#hermeneutbackupheartbeatmissing"}
+  # Server errors: a steady stream of 5xx fires
+  - interval: 30s
+    input_series:
+      - { series: "up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_database_up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_worker_heartbeat_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "3x60" }
+      - { series: "hermeneut_queue_oldest_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "0x60" }
+      - { series: "hermeneut_mirror_last_sync_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "60x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"unavailable\"}", values: "0x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"fresh\"}", values: "110x60" }
+      - { series: "hermeneut_documents{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "8000x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"2xx\"}", values: "0+10x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"5xx\"}", values: "0+1x60" }
+      - { series: "job_last_success_unixtime_seconds{batch=\"hermeneut-backup\", host=\"backup-host\", job=\"node\"}", values: "1x60" }
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HermeneutServerErrors
+        exp_alerts:
+          - exp_labels: {"severity": "warning", "service": "hermeneut", "job": "hermeneut", "instance": "hermeneut.example-tailnet.ts.net"}
+            exp_annotations: {"summary": "Hermeneut is answering with server errors", "description": "20 responses were 5xx in the last 10 minutes, out of at least 20.", "runbook": "docs/MONITORING.md#hermeneutservererrors"}
+  # Server errors: one stray 5xx does not
+  - interval: 30s
+    input_series:
+      - { series: "up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_database_up{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "1x60" }
+      - { series: "hermeneut_worker_heartbeat_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "3x60" }
+      - { series: "hermeneut_queue_oldest_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "0x60" }
+      - { series: "hermeneut_mirror_last_sync_age_seconds{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "60x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"unavailable\"}", values: "0x60" }
+      - { series: "hermeneut_sources{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", status=\"fresh\"}", values: "110x60" }
+      - { series: "hermeneut_documents{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\"}", values: "8000x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"2xx\"}", values: "0+10x60" }
+      - { series: "hermeneut_http_responses_total{job=\"hermeneut\", instance=\"hermeneut.example-tailnet.ts.net\", class=\"5xx\"}", values: "0x20 1x40" }
+      - { series: "job_last_success_unixtime_seconds{batch=\"hermeneut-backup\", host=\"backup-host\", job=\"node\"}", values: "1x60" }
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HermeneutServerErrors
+        exp_alerts: []

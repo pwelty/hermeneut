@@ -1,0 +1,33 @@
+name: Something doesn't work
+description: Hermeneut does something wrong, shows an error, or won't install.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A security problem goes through the private form instead (see SECURITY.md), never here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead. Error messages word for word, please.
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it again
+      description: Steps from a fresh page, if you can. The demo workspace is a good place to show it.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The build_sha Hermeneut reports at /health/ready, for example abc1234.
+  - type: dropdown
+    id: how
+    attributes:
+      label: How you run it
+      options: [npm run projects on my own computer, Docker with Tailscale (deploy/tailscale), From source (npm start or npm run demo), Other]
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device, if it's about the screen

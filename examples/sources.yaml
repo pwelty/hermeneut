@@ -1,0 +1,63 @@
+schema_version: 1
+workspace: personal
+scan:
+  interval_seconds: 300
+  concurrency: 2
+  max_text_bytes: 2097152
+  max_asset_bytes: 10485760
+  max_documents_per_source: 50000
+discovery:
+  enabled: false
+  roots: [/srv/projects]
+  max_depth: 2
+projects:
+  - id: example-project
+    label: Example project (replace before onboarding)
+    sources:
+      - id: example-git
+        label: Committed project documentation
+        kind: git
+        enabled: false
+        remote: ssh://git@example.invalid/owner/project.git
+        branch: main
+        subdir: ''
+        checkout: /srv/projects/hermeneut/var/checkouts/example-git
+        credential_ref: EXAMPLE_GIT_CREDENTIAL
+        include: ['**/*.md', '**/*.markdown', '**/*.html']
+        exclude: ['node_modules/**', 'vendor/**', '.git/**', '.env*', '**/secrets/**']
+        formats: [markdown, html]
+        metadata:
+          markdown_frontmatter: true
+          title_key: title
+          tags_key: tags
+          categories_key: categories
+          date_keys: [date]
+        html:
+          source_patterns: ['pages/**/*.html']
+          generated_patterns: ['dist/**/*.html']
+          source_links: {}
+        assets:
+          include: ['images/**']
+          extensions: [png, jpg, jpeg, gif, webp, avif]
+        write:
+          enabled: false
+          mode: disabled
+      - id: example-folder
+        label: Shared game notes (filesystem version)
+        kind: folder
+        enabled: false
+        root: /srv/projects/example-project/game-notes
+        include: ['**/*.md']
+        exclude: ['.git/**', '.env*']
+        formats: [markdown]
+        metadata:
+          markdown_frontmatter: true
+          date_keys: []
+        html:
+          source_patterns: []
+          generated_patterns: ['**/*.html', '**/*.htm']
+        assets:
+          include: []
+        write:
+          enabled: false
+          mode: disabled

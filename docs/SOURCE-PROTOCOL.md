@@ -1,0 +1,68 @@
+# Source lifecycle and write-back contract
+
+[README](../README.md)
+
+## Observation modes and authority
+
+**Git:** observe the configured original remote branch at a fetched commit, through a Hermeneut-owned cache/checkout. Read blobs at that immutable revision, not an incidental working directory. Edits return to that original remote/ref. A cache is not a new authoritative content repository. Do not use or reset somebody else's checkout. A local development commit is visible after it reaches the configured remote; a laptop-only/uncommitted edit is not visible in this mode. Never claim the original developer checkout was updated by a successful remote push.
+
+**Folder:** observe the configured accessible filesystem root, including eligible uncommitted documents if that root is a checkout. Display “filesystem version,” path, byte hash and observed mtime; do not pretend it is the remote branch. Do not infer a push target merely because `.git` exists. Use a separate Git source or explicitly change adapter configuration to obtain Git write-back. Multiple adapters can belong to one project; show duplicate origins rather than silently collapsing unlike versions.
+
+This distinction is an explicit engineering choice to avoid unsafe writes into active working trees while preserving discovery of local/shared files. The default published editable source is the Git remote branch. Folder sources can additionally expose working notes with clear provenance. Configured observations do not synchronize an entire estate, move Godot folders, or publish local private work automatically.
+
+## Scan lifecycle
+
+1. Validate and snapshot active config and permissions; claim one source job. Disabled sources are not scanned or served.
+2. Establish source availability and an immutable Git revision or folder enumeration manifest. Validate root and all realpaths; ignore symlinks/submodules, hidden/secret exclusions and oversized/unsupported files with counted reasons.
+3. Read each eligible text file. Folder reads compare stat/hash before and after; retry changed files up to twice, then retain last-good content marked unstable. Do not publish torn bytes. A concurrent folder traversal is not a global filesystem snapshot; publish per-document versions and coverage.
+4. Parse native fields and text, sanitize rendered representation, validate asset references, stage changed rows. Unchanged content hash can skip parsing; policy/parser version changes must invalidate the cache.
+5. Commit a new generation with exact source revision/config hash and counts. Deletions require successful enumeration of that scope. Unreachable mount, auth failure, timeout, incomplete traversal or limit exhaustion is **not** deletion evidence. Conservatively retain last-good affected scope with degraded coverage.
+6. Record last attempt and last success separately; visible statuses: `never_scanned`, `scanning`, `fresh`, `stale`, `degraded`, `unavailable`, `disabled`. Stale means more than two scheduled intervals since success. Permission removal is access denial, not permission to serve last-good content.
+
+### Publication fence
+
+Each source has a monotonically increasing content epoch and policy generation in durable state. A scan records both when it starts. A save's verified source publication, accepted policy/config change, or newer accepted refresh advances the relevant epoch/generation. Publishing staged rows requires a transactional compare-and-swap against the captured current epoch/policy, plus matching source authorization/eligibility; an obsolete scan is discarded and rescheduled, never published over newer content. Serialize generation publication per source using the database transaction, not a process-local mutex. The first publication from concurrent scans advances the epoch, fencing the other; an old remote snapshot cannot restore content after a verified save. A rebuild applies the same per-source fence and cannot restore excluded/revoked content under superseded config. If an external source advances during observation, the published snapshot remains honestly versioned; a subsequent scan refreshes it without pretending the whole estate was frozen.
+
+Full rebuild stages a replacement while old authorized results remain available; atomically switch when complete. Partial failed sources retain their labeled last-good generations. Report corpus coverage and rebuild exclusions, not “complete” unless every enabled source completed. Removal from config hides that source immediately; purge derived cached data on the next cleanup. Native source deletion produces a tombstone/404, not an editable ghost.
+
+## Edit buffer and version token
+
+An editor opens from a fresh source read, not only the search snapshot. Response carries document ID, original text, original encoding/newline facts, read-only reason if any, and opaque version token covering source ID, path, observed base revision/blob hash, byte hash and write-policy generation. Store the buffer only for explicit save/recovery; no unsolicited source autosave.
+
+Show preview and a byte-faithful text diff; source HTML preview is always sanitized. A user may intentionally edit existing frontmatter as ordinary text; no tagging wizard or programmatic enrichment is included. A no-op save does not create a commit. Preserve unrelated source bytes and file mode; no formatter or repository-wide hooks run implicitly. Generated HTML cannot become editable merely by a forged request.
+
+The client sends expected version, edited text, bounded commit message, and a unique idempotency key. Server checks authentication, current source capability, document eligibility, path confinement, size, encoding, expected version and policy. Identical replay returns the original operation; same key with a different payload returns 409. Receipt authorization follows the actor/source grants; losing access prevents reading retained buffers.
+
+## Authorization during asynchronous execution
+
+Persist submitting actor/token identifier and policy generation with the operation. Recheck current membership, token validity/revocation, source grant, eligibility and write capability before preparing a source mutation, before commit, immediately before each push or folder replacement, and before a retry after restart. Policy change invalidates the old version token; require a new explicit submission rather than treating an old acceptance as continuing authority. If authorization is lost before publication, record `cancelled_before_publication`, preserve the private recovery evidence, and do not push a candidate merely because it was already committed locally. Expired tokens are not refreshed implicitly by a worker.
+
+Serialize the final authorization check and dispatch of the external write against local grant/policy revocation, using the source-operation lock and authorization generation. There is still an external submission boundary: a revocation after dispatch cannot recall a push already accepted by Git. Perform read-only reconciliation with service credentials to establish whether that earlier submission arrived, recording `published_before_revocation` or `verification_pending`; reconciliation never authorizes another commit/push. Denied users cannot read retained content after access loss. An administrator may inspect/recover the receipt under their own current source grants, not impersonate the revoked actor. New mutation requires new authorized intent. Test revocation at queued, committed, pre-dispatch, post-dispatch and restart phases, distinguishing cutoff from rollback.
+
+## Git transaction: direct branch mode
+
+1. Persist intent and submitted-payload hash before side effects. Acquire the per-source/ref lease; recover any uncertain earlier operation before another write to that source/path.
+2. Fetch original remote and configured target ref with strict host/TLS verification. Compare current target file bytes/blob with the editor's base. If different/deleted/moved, return conflict with base/submitted/current versions and no push. Even an apparently non-overlapping edit to the same file requires user review in v1; do not silently merge prose.
+3. If only unrelated files changed since the editor opened, build on the new branch tip, preserving every unrelated change. Prepare the one intended file delta in an isolated operation worktree/index. No shared working-tree reset, stash, add-all, or force push.
+4. Commit only that delta with configured authenticated Git identity. Human/agent attribution and operation ID belong in the receipt and explicit commit trailers. Commit as the configured, authenticated Git identity; do not forge an actor's email or leak credentials. Record parent/commit/blob hashes durably before pushing.
+5. Push the candidate commit to the explicit branch with ordinary non-force fast-forward semantics. If target moved, fetch again. If target file still equals base, rebase/rebuild this exact one-file change on the new tip once; otherwise conflict. A second branch race stops with retryable conflict. No overwriting a divergent ref and no force-with-lease substitution.
+6. After successful or ambiguous submission, fetch/read the remote ref and prove the candidate commit is the tip or its ancestor. Read the intended file from that candidate commit and compare it to submitted bytes. If the remote tip already contains a later change to the document, report “published, subsequently changed” with both versions, not “current text equals your edit.”
+7. Mark `published` only after remote verification. Refresh the indexed source from the verified current remote tip and report index receipt separately. A failed refresh means “published; index refresh pending,” not rollback or failed source save. Never claim another user's checkout was refreshed.
+
+A known rejected push leaves the recoverable candidate commit/buffer and a `push_blocked` receipt. An interrupted/timeout push becomes `verification_pending`, not a blind retry or an invented failure. Recovery fetches the remote; if commit ancestry proves arrival, close published. If absence is conclusive, retry the same candidate only after current ref and file checks; if a force-rewrite or unreachable remote makes the outcome uncertain, retain pending and require reconciliation. Do not create duplicate commits just because an HTTP client retried.
+
+## Protected branch mode
+
+For sources that require review, build the change in an operation-specific branch under the configured prefix and push it with the same content/readback checks. Receipt is `review_required` with remote branch and candidate commit; main-source content/index stays on its configured target branch until merge is observed. Provide a compare/review link only when derivable for the actual provider; otherwise show exact branch. No mandatory PR ceremony for ordinary direct-mode sources, and no bypass of an existing protected branch.
+
+## Folder edits, deliberately narrower
+
+Read-only is the default. Enable only when all writers of that root participate in the documented source lock protocol, filesystem supports atomic same-directory rename, and durable private before-image recovery is configured. Arbitrary external editors do not honor a service lock; hashing then renaming is not an atomic compare-and-swap against them. Do not claim lost-update safety under uncooperative simultaneous writes. If the contract cannot be established, leave editing disabled and use the Git adapter for editable publication.
+
+The lock protocol uses a shared advisory OS lock file in a configured operator-owned lock directory, keyed by the canonical root (not per file), acquired before reading for a write and held through durable replacement. Document a CLI helper for cooperating agents; permission-check the lock directory and avoid stale-PID locking. Under that lock: resolve and open the regular file without symlink following, compare expected bytes/hash, journal before-image and intent outside the indexed root, write/fsync same-filesystem temporary bytes, atomically rename and fsync directory, read back, then record `source_saved`. A folder save has no commit/push state. Failure before rename leaves original intact; crash after rename is reconciled against old/new hashes on restart. An external conflict keeps both submitted buffer and latest source intact.
+
+## Recovery state machine
+
+Durable states: `prepared` → `committed` → `verification_pending` → `published` → `indexed` for direct Git; `review_required` for branch submission; `source_saved` → `indexed` for folder. Failure outcomes: `conflict`, `push_blocked`, `source_unavailable`, `validation_failed`, `recovery_required`, `cancelled_before_publication`. A reconciled `published_before_revocation` result retains its actual commit/dispatch/verification timestamps; the label refers to the authorized submission boundary, not a claim that all remote processing finished before revocation. `indexed` carries its publication/source-save receipt, never erases it. Rendering maps these to understandable user labels rather than exposing raw implementation phases.
+
+Keep unresolved operation payloads until explicitly resolved/exported/discarded; completed recovery buffers expire after seven days, operation metadata after 90 days (configurable documented defaults). No expiration of an unresolved possible write. Do not log payloads. User can download their retained draft/diff, reload latest and reapply deliberately, or abandon an unsubmitted candidate. Abandoning does not undo a remote publication. Undo is a new explicit inverse edit against current source, with normal conflict and authorization checks.

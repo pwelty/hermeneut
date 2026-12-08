@@ -1,0 +1,89 @@
+# Prometheus alert rules for Hermeneut. Load from the monitoring stack's rule_files; route through the existing
+# Alertmanager receiver. What each alert means and what to do: README.md in this folder.
+# Not here on purpose: endpoint-down (the existing ProbedEndpointDown covers /health/ready once it is a blackbox
+# target) and stale backups (the existing JobHeartbeatStale). These rules add only what those two cannot see.
+groups:
+  - name: hermeneut
+    rules:
+      - alert: HermeneutMetricsScrapeFailing
+        expr: up{job="hermeneut"} == 0
+        for: 2m
+        labels: { severity: critical, service: hermeneut }
+        annotations:
+          summary: Prometheus cannot scrape Hermeneut's metrics
+          description: "The scrape of {{ $labels.instance }} has failed for 2 minutes. Hermeneut may be down, unreachable over the tailnet, or refusing the scrape token."
+          runbook: docs/MONITORING.md#hermeneutmetricsscrapefailing
+      - alert: HermeneutMetricsMissing
+        expr: absent(up{job="hermeneut"})
+        for: 2m
+        labels: { severity: critical, service: hermeneut }
+        annotations:
+          summary: Hermeneut is no longer a Prometheus scrape target
+          description: "No scrape results exist for job hermeneut, so every other Hermeneut alert is blind."
+          runbook: docs/MONITORING.md#hermeneutmetricsmissing
+      - alert: HermeneutDatabaseNotReady
+        expr: hermeneut_database_up == 0
+        for: 2m
+        labels: { severity: critical, service: hermeneut }
+        annotations:
+          summary: Hermeneut cannot read its database
+          description: "The SQLite database has not answered for 2 minutes. Search and reading fail."
+          runbook: docs/MONITORING.md#hermeneutdatabasenotready
+      - alert: HermeneutScannerStalled
+        expr: hermeneut_worker_heartbeat_age_seconds > 300 or hermeneut_worker_heartbeat_age_seconds == -1
+        for: 5m
+        labels: { severity: critical, service: hermeneut }
+        annotations:
+          summary: Hermeneut's scanner has stopped
+          description: "The scan scheduler renews its lease every 5 seconds; it has not for over 5 minutes. Pages still load but nothing new is indexed."
+          runbook: docs/MONITORING.md#hermeneutscannerstalled
+      - alert: HermeneutScanBacklog
+        expr: hermeneut_queue_oldest_age_seconds > 600
+        for: 5m
+        labels: { severity: warning, service: hermeneut }
+        annotations:
+          summary: Hermeneut scans have been waiting for over 10 minutes
+          description: "The oldest due scan has waited {{ $value | humanizeDuration }}. Scans are stuck or far slower than usual."
+          runbook: docs/MONITORING.md#hermeneutscanbacklog
+      - alert: HermeneutCopyStale
+        expr: hermeneut_mirror_last_sync_age_seconds > 900 or hermeneut_mirror_last_sync_age_seconds == -1
+        for: 5m
+        labels: { severity: warning, service: hermeneut }
+        annotations:
+          summary: Hermeneut's copy of the projects is out of date
+          description: "No full copy of the projects share has finished for over 15 minutes. Hermeneut keeps serving the last good copy, so documents may be stale. Usually the projects VM or its tailnet path is down."
+          runbook: docs/MONITORING.md#hermeneutcopystale
+      - alert: HermeneutSourcesUnavailable
+        expr: hermeneut_sources{status="unavailable"} > 0
+        for: 15m
+        labels: { severity: warning, service: hermeneut }
+        annotations:
+          summary: Some Hermeneut projects cannot be scanned
+          description: "{{ $value }} project source(s) have had no successful scan for 15 minutes. Their last good documents are still served."
+          runbook: docs/MONITORING.md#hermeneutsourcesunavailable
+      - alert: HermeneutIndexEmpty
+        expr: hermeneut_documents == 0
+        for: 10m
+        labels: { severity: critical, service: hermeneut }
+        annotations:
+          summary: Hermeneut's index is empty
+          description: "Hermeneut is running but has no documents, so every search comes back empty."
+          runbook: docs/MONITORING.md#hermeneutindexempty
+      - alert: HermeneutServerErrors
+        expr: >
+          sum by (job, instance) (increase(hermeneut_http_responses_total{class="5xx"}[10m])) >= 5
+          and on (job, instance)
+          sum by (job, instance) (increase(hermeneut_http_responses_total[10m])) >= 20
+        labels: { severity: warning, service: hermeneut }
+        annotations:
+          summary: Hermeneut is answering with server errors
+          description: "{{ $value | printf \"%.0f\" }} responses were 5xx in the last 10 minutes, out of at least 20."
+          runbook: docs/MONITORING.md#hermeneutservererrors
+      - alert: HermeneutBackupHeartbeatMissing
+        expr: absent(job_last_success_unixtime_seconds{batch="hermeneut-backup"})
+        for: 15m
+        labels: { severity: warning, service: hermeneut }
+        annotations:
+          summary: Hermeneut's backup heartbeat has disappeared
+          description: "The series that says when the nightly backup last succeeded is gone, so the stale-backup alert can no longer fire."
+          runbook: docs/MONITORING.md#hermeneutbackupheartbeatmissing

@@ -1,0 +1,39 @@
+# Changelog
+
+What changed in Hermeneut, newest first, written for the people who run and use it.
+
+## Unreleased (1.0.0)
+
+The first public release. Hermeneut was built and used as a private project from November 2026; this summarises
+where it arrived.
+
+### What's in it
+- Projects mode: every folder under one or more roots becomes a project, with its Markdown, HTML and plain-text files
+  indexed at any depth (minus build output and dependencies). New folders are adopted within minutes,
+  `hermeneut-exclude.txt` keeps a project out, and a `hermeneut.conf` adds or trims files. An admin can also ignore a
+  project from the app.
+- What projects mode walks is yours to set, with environment variables and no config file: the roots
+  (`HERMENEUT_ROOTS` or repeated `--root`), file types (`HERMENEUT_FILE_TYPES`), folders skipped at any depth
+  (`HERMENEUT_SKIP_DIRS`), files left out (`HERMENEUT_EXCLUDE`), top-level folders that aren't projects
+  (`HERMENEUT_SKIP_PROJECTS`) and git worktrees (`HERMENEUT_SKIP_WORKTREES`). Lists replace the default, or add to
+  it with a leading `+`. The Docker copier follows the same settings. The defaults are what Hermeneut did before.
+- Folder and Git sources, configured in `config/sources.yaml`. Git sources can be edited in the browser, with each save
+  committed and pushed back to the original repository, directly or on a review branch, with receipts and conflict
+  handling.
+- Full-text search with phrases, `OR` and exclusions; filters and facets by project, source, tag, category and
+  format; sorting, grouping, paging; saved views and configurable navigation.
+- Tags read only from the files: Markdown front matter, HTML meta keywords, and a `Tags:` first line in text files.
+- Two themes, light and dark, with colours, type, layout and density adjustable in the app.
+- Roles (reader, editor, admin), per-source grants, scoped and revocable agent tokens, and an audit log.
+- A versioned JSON API with an OpenAPI description, built for AI agents: coverage and inaccessible sources are
+  reported, so an agent knows when it hasn't seen everything.
+- Health endpoints, Prometheus metrics with alert rules and a Grafana dashboard, online backups with checksums, and
+  restore.
+- A Docker Compose deployment for a tailnet: a Tailscale sidecar for HTTPS and sign-in, a copier that reads projects
+  from a read-only Samba share, and pull-based automatic deploys with backup and rollback.
+
+### Housekeeping
+- minimatch updated to 11.0.12 for a low-severity advisory (GHSA-3924-r96c-gp9w); `npm audit` is clean.
+- Projects mode prints what it reads and skips when it starts.
+- The Docker deployment's default network is 10.233.0.0/28; set `HERMENEUT_SUBNET` in `.env` if that clashes on your
+  host. An installation already running keeps its network: `up.sh` writes its current subnet to `.env` once.

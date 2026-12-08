@@ -1,0 +1,50 @@
+{
+  "name": "hermeneut",
+  "version": "1.0.0",
+  "description": "A private website for reading and searching the documentation across all your projects",
+  "license": "AGPL-3.0-or-later",
+  "author": "Paul Welty (https://www.paulwelty.com)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pwelty/hermeneut.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "HERMENEUT_AUTH_MODE=dev HERMENEUT_EMBEDDED_WORKER=1 node --disable-warning=ExperimentalWarning --watch src/server.ts",
+    "start": "node --disable-warning=ExperimentalWarning src/server.ts",
+    "worker": "node --disable-warning=ExperimentalWarning src/cli.ts worker",
+    "typecheck": "tsc -p .",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts",
+    "test:integration": "node --disable-warning=ExperimentalWarning --test test/edits.test.ts test/sources.test.ts test/web.test.ts",
+    "test:browser": "node --disable-warning=ExperimentalWarning test/browser/run.ts",
+    "build": "tsc -p . && node --disable-warning=ExperimentalWarning src/cli.ts config:validate examples/sources.yaml examples/views.yaml",
+    "config:validate": "node --disable-warning=ExperimentalWarning src/cli.ts config:validate",
+    "migrate": "node --disable-warning=ExperimentalWarning src/cli.ts migrate",
+    "scan": "node --disable-warning=ExperimentalWarning src/cli.ts scan",
+    "rebuild": "node --disable-warning=ExperimentalWarning src/cli.ts rebuild",
+    "admin": "node --disable-warning=ExperimentalWarning src/cli.ts admin",
+    "demo": "node --disable-warning=ExperimentalWarning scripts/demo.ts",
+    "bench": "node --disable-warning=ExperimentalWarning scripts/bench.ts",
+    "projects": "node --disable-warning=ExperimentalWarning scripts/projects.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.11",
+    "diff": "9.0.0",
+    "hono": "4.13.19",
+    "htmlparser2": "12.0.0",
+    "htmx.org": "2.0.11",
+    "marked": "18.2.1",
+    "minimatch": "11.0.12",
+    "sanitize-html": "2.18.2",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "@types/sanitize-html": "2.16.2",
+    "typescript": "5.9.3"
+  },
+  "private": true
+}

@@ -1,0 +1,51 @@
+# Tests every pull request and every push to main. When main's tests and typecheck pass, the `production` branch is
+# moved to that commit; autodeploy on the Docker host (deploy/autodeploy) notices within a minute and deploys it, with a
+# backup first and an automatic rollback if the new version doesn't become healthy. A red main never reaches production.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: sh deploy/autodeploy/test/autodeploy.test.sh
+      - run: python3 deploy/autodeploy/test/safety.test.py
+      - run: python3 deploy/autodeploy/test/check.test.py
+      - run: python3 deploy/autodeploy/test/up.test.py
+
+  release:
+    # Only main, and only after the tests above passed.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency: { group: release-production, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Move production to this commit
+        run: |
+          git fetch origin production 2>/dev/null || true
+          if git rev-parse -q --verify origin/production >/dev/null && git merge-base --is-ancestor "$GITHUB_SHA" origin/production; then
+            echo "production already contains $GITHUB_SHA"; exit 0
+          fi
+          git push origin "$GITHUB_SHA:refs/heads/production"
+          echo "production -> $GITHUB_SHA; autodeploy deploys it within about a minute." >> "$GITHUB_STEP_SUMMARY"

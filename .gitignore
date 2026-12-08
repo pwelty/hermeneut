@@ -1,0 +1,6 @@
+node_modules/
+var/
+.env
+config/*.yaml
+.DS_Store
+LOCAL.md

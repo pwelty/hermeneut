@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for new commits to deploy every minute
+
+[Timer]
+OnActiveSec=10s
+OnBootSec=2min
+OnUnitInactiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

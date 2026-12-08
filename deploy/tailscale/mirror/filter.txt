@@ -1,0 +1,6 @@
+# What the copier never takes, after the rules for opted-out folders, git worktrees, hidden and secret folders,
+# HERMENEUT_SKIP_DIRS, each project's hermeneut.conf and this installation's shared/mirror-filter.txt (see mirror.sh).
+# After these, mirror.sh adds HERMENEUT_SKIP_PROJECTS, then takes HERMENEUT_FILE_TYPES at any depth and drops the rest.
+# Rules for particular folders on your share (generated files you don't want indexed) go in the installation's
+# shared/mirror-filter.txt, or better in that project's own hermeneut.conf. First match wins.
+- .env*

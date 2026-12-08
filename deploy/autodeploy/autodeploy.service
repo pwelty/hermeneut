@@ -1,0 +1,11 @@
+[Unit]
+Description=autodeploy: deploy new commits of the apps in /etc/autodeploy/apps.d
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/autodeploy run
+# A deploy waits for the app to become healthy (Hermeneut: up to 10 minutes, a first copy up to 30).
+TimeoutStartSec=90min
+Nice=5

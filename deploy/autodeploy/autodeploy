@@ -1,0 +1,231 @@
+#!/bin/sh
+# autodeploy: push-to-deploy for Compose apps on one host, without letting GitHub reach the host.
+# A systemd timer runs `autodeploy run` every minute. For each app in $AUTODEPLOY_ETC/apps.d/<app>.conf it asks GitHub
+# (read-only deploy key) for the head of the app's deploy branch. When that differs from the release `current` points
+# at, it unpacks the new commit into releases/<sha>, takes a backup of the running version, activates the new one and,
+# if activation fails, activates the previous release again. A commit that failed is not retried until a newer one
+# arrives (or `autodeploy retry <app>`). Nothing outside the app's own directory and Compose project is touched.
+#
+#   autodeploy run [app...]       deploy whatever is new (what the timer runs)
+#   autodeploy status [app...]    branch head, running release, failed commit, paused
+#   autodeploy pause <app>        stop deploying this app (e.g. while you roll back by hand); resume undoes it
+#   autodeploy resume <app>
+#   autodeploy retry <app>        forget the failed commit so the next run tries it again
+#   autodeploy rollback <app>     activate the previous release and pause, so the next run doesn't redeploy the head
+#
+# App config (shell variables), e.g. apps.d/hermeneut.conf:
+#   REPO      ssh URL of the repository             BRANCH   branch to deploy (default production)
+#   DIR       /srv/apps/<app>: releases/, current, shared/ (the same layout push.sh uses)
+#   ACTIVATE  command that starts release $RELEASE (commit $SHA) and exits 0 only once it is healthy; exit 75 = busy
+#   BACKUP    required for existing state; writes a nonempty validated backup to stdout
+#   CHECK     required release-specific identity/health check, also run after rollback
+#   COMPATIBLE required for upgrades: refuses schema/data changes unsafe for old-code reactivation
+#   KEEP_BACKUPS (default 5)    GITHUB_TOKEN_FILE  optional token allowed to write deployments, to show them on GitHub
+set -eu
+umask 077
+ETC=${AUTODEPLOY_ETC:-/etc/autodeploy}
+STATE=${AUTODEPLOY_STATE:-/var/lib/autodeploy}
+LOCKS=${AUTODEPLOY_LOCKS:-/run/lock}
+# Preserve the caller's PATH (systemd supplies the production path; isolated tests use failing tools).
+
+log() { echo "[$APP] $*"; }
+
+load() {
+  APP=$1
+  case $APP in ''|*[!a-zA-Z0-9_-]*) echo "Invalid app name"; return 1;; esac
+  [ -f "$ETC/apps.d/$APP.conf" ] || { echo "No app $APP in $ETC/apps.d"; exit 1; }
+  REPO= BRANCH=production DIR= ACTIVATE= BACKUP= CHECK= COMPATIBLE= KEEP_BACKUPS=5 GITHUB_TOKEN_FILE= GITHUB_REPO=
+  KEY=$ETC/keys/$APP
+  # shellcheck disable=SC1090
+  . "$ETC/apps.d/$APP.conf" || return 1
+  [ -n "$REPO" ] && [ -n "$DIR" ] && [ -n "$ACTIVATE" ] && [ -n "$CHECK" ] || { echo "$APP.conf needs REPO, DIR, ACTIVATE and release-specific CHECK"; exit 1; }
+  CACHE=$STATE/$APP/repo.git
+  [ "$BRANCH" = production ] || { log "Only the CI-promoted production branch is supported."; return 1; }
+  case $KEEP_BACKUPS in ''|*[!0-9]*|0) return 1;; esac
+  mkdir -p "$STATE/$APP" || return 1
+  export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o UserKnownHostsFile=$ETC/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20"
+  [ -n "$GITHUB_REPO" ] || GITHUB_REPO=$(printf '%s' "$REPO" | sed 's#\.git$##' | awk -F'[/:]' '{print $(NF-1) "/" $NF}')
+}
+
+current() { readlink "$DIR/current" 2>/dev/null | sed 's#.*/##' || true; }
+head_of_branch() { remote=$(git ls-remote "$REPO" "refs/heads/$BRANCH") || return 1; printf '%s\n' "$remote" | cut -f1; }
+valid_sha() { [ ${#1} = 40 ] && case $1 in *[!0-9a-f]*) false;; *) true;; esac; }
+lock() {
+  exec 8>"$LOCKS/autodeploy-$APP.lock" || return 1
+  flock -n -E 75 8 || return $?
+  export AUTODEPLOY_LOCKED_APP=$APP
+}
+state_write() {
+  tmp=$(mktemp "$STATE/$APP/.$1.XXXXXX") || return 1
+  printf '%s\n' "$2" > "$tmp" && sync -f "$tmp" && mv -T "$tmp" "$STATE/$APP/$1" && sync -f "$STATE/$APP" || { rm -f "$tmp"; return 1; }
+}
+
+# GitHub deployments, only when a token is configured; never allowed to fail a deploy.
+gh_api() {
+  [ -n "$GITHUB_TOKEN_FILE" ] && [ -r "$GITHUB_TOKEN_FILE" ] && [ -n "$GITHUB_REPO" ] || return 0
+  curl -fsS -m 20 -X POST -H "Authorization: Bearer $(cat "$GITHUB_TOKEN_FILE")" -H "Accept: application/vnd.github+json" \
+    "https://api.github.com/repos/$GITHUB_REPO/$1" -d "$2" 2>/dev/null || true
+}
+gh_start() {
+  GH_DEPLOYMENT=$(gh_api deployments "{\"ref\":\"$1\",\"environment\":\"production\",\"auto_merge\":false,\"required_contexts\":[],\"description\":\"autodeploy on $(hostname)\"}" \
+    | grep -o '"id": *[0-9]*' | head -1 | grep -o '[0-9]*$' || true)
+  gh_state in_progress "Deploying"
+}
+gh_state() { [ -z "${GH_DEPLOYMENT:-}" ] || gh_api "deployments/$GH_DEPLOYMENT/statuses" "{\"state\":\"$1\",\"description\":\"$2\"}" >/dev/null; }
+
+activate() { # activate <sha>: run ACTIVATE for releases/<sha>; returns its exit code
+  RELEASE=$DIR/releases/$1 SHA=$1 PREV=$PREV DIR=$DIR APP=$APP sh -c "$ACTIVATE"
+}
+
+unpack() { # Private stage; producer and consumer failures are checked separately.
+  mkdir -p "$DIR/releases" "$DIR/shared/secrets" || return 1
+  chmod 700 "$DIR" "$DIR/shared" "$DIR/shared/secrets" || return 1
+  # Never replace a prior release (possibly current or needed for recovery).
+  if [ -e "$DIR/releases/$1" ]; then
+    [ "$(cat "$DIR/releases/$1/DEPLOYED")" = "$1" ] || return 1
+    return 0
+  fi
+  stage=$(mktemp -d "$DIR/releases/.stage.XXXXXX") || return 1
+  git --git-dir="$CACHE" archive --format=tar "$1" > "$stage/source.tar" &&
+    mkdir "$stage/tree" && tar -xf "$stage/source.tar" -C "$stage/tree" &&
+    printf '%s\n' "$1" > "$stage/tree/DEPLOYED" &&
+    mv -T "$stage/tree" "$DIR/releases/$1" || { rm -rf "$stage"; return 1; }
+  rm -rf "$stage" || return 1
+}
+
+backup() { # backup <new sha>: keep KEEP_BACKUPS backups in shared/backups/auto
+  BACKUP_FILE=none
+  [ -n "$PREV" ] || return 0
+  [ -n "$BACKUP" ] || { log "Existing app needs an explicit BACKUP contract."; return 1; }
+  b=$DIR/shared/backups/auto; mkdir -p "$b" || return 1
+  f=$b/$(date -u +%Y%m%dT%H%M%SZ)-${PREV}-before-$1-$$.tar
+  if ! RELEASE=$DIR/releases/$PREV SHA=$PREV DIR=$DIR APP=$APP sh -c "$BACKUP" > "$f.part"; then rm -f "$f.part"; return 1; fi
+  [ -s "$f.part" ] || { rm -f "$f.part"; return 1; }
+  sync -f "$f.part" && mv -T "$f.part" "$f" && sync -f "$b" || return 1
+  BACKUP_FILE=$f
+  log "Backup of $PREV: $f ($(du -k "$f" | cut -f1) KB)"
+  ls -1t "$b"/*.tar > "$b/.list.$$" || return 1
+  tail -n +$((KEEP_BACKUPS + 1)) "$b/.list.$$" > "$b/.old.$$" || return 1
+  while IFS= read -r old; do rm -f "$old" || return 1; done < "$b/.old.$$"
+  rm -f "$b/.list.$$" "$b/.old.$$" || return 1
+}
+
+receipt() { printf '%s autodeploy %s\n' "$(date -u +%FT%TZ)" "$*" >> "$DIR/shared/receipts.log" && sync -f "$DIR/shared/receipts.log"; }
+
+accept() { # Framework-owned accepted identity/previous state and receipt (no ACTIVATE log dependency).
+  ln -s "releases/$1" "$DIR/current.new.$$" && mv -Tf "$DIR/current.new.$$" "$DIR/current" &&
+    state_write accepted "$1 $2" && receipt "deployed=$1 previous=$2 backup=${BACKUP_FILE:-none}"
+}
+
+run_app() {
+  load "$1" || return 1
+  rc=0; lock || rc=$?
+  [ "$rc" != 75 ] || { log "A deploy is already running."; [ -z "${2:-}" ] && return 0; return 75; }
+  [ "$rc" = 0 ] || return 1
+  [ ! -e "$STATE/$APP/pending" ] || { log "Unresolved deployment intent: reconcile child/runtime state first."; return 1; }
+  [ -n "${2:-}" ] || [ ! -e "$STATE/$APP/paused" ] || return 0
+  WANT=$(head_of_branch) || { log "Could not read $BRANCH from $REPO."; return 1; }
+  [ -n "$WANT" ] || return 0   # no deploy branch yet
+  [ -z "${2:-}" ] || [ "$WANT" = "$2" ] || { log "Manual target is not the CI-promoted production head."; return 1; }
+  valid_sha "$WANT" || return 1
+  PREV=$(current)
+  [ -z "$PREV" ] || valid_sha "$PREV" || return 1
+  [ "$WANT" != "$PREV" ] || return 0
+  [ -n "${2:-}" ] || [ "$WANT" != "$(cat "$STATE/$APP/failed" 2>/dev/null || true)" ] || return 0
+  log "New commit on $BRANCH: $WANT (running: ${PREV:-none})"
+  [ -d "$CACHE" ] || git init -q --bare "$CACHE" || return 1
+  git --git-dir="$CACHE" fetch -q --depth 1 "$REPO" "+refs/heads/$BRANCH:refs/heads/$BRANCH" || return 1
+  [ "$(git --git-dir="$CACHE" rev-parse "refs/heads/$BRANCH")" = "$WANT" ] || { log "Branch moved while fetching; next run."; return 0; }
+  unpack "$WANT" || { state_write failed "$WANT"; receipt "failed=$WANT reason=unpack running=${PREV:-none}"; return 1; }
+  if [ -n "$PREV" ]; then
+    [ -n "$COMPATIBLE" ] && RELEASE=$DIR/releases/$WANT SHA=$WANT PREV=$PREV DIR=$DIR APP=$APP sh -c "$COMPATIBLE" || {
+      state_write failed "$WANT"; receipt "failed=$WANT reason=compatibility running=$PREV"; return 1; }
+  fi
+  if ! backup "$WANT"; then
+    log "Backup failed, so $WANT was NOT deployed; ${PREV:-nothing} keeps running."
+    state_write failed "$WANT" || return 1; receipt "failed=$WANT reason=backup running=${PREV:-none}"
+    gh_state failure "Backup before deploy failed; nothing changed"; return 1
+  fi
+  [ -n "$CHECK" ] || { log "A release-specific CHECK is required."; return 1; }
+  receipt "attempt=$WANT previous=${PREV:-none} backup=$BACKUP_FILE" && state_write pending "$WANT ${PREV:-none}" || return 1
+  gh_start "$WANT"
+  rc=0; activate "$WANT" || rc=$?
+  if [ $rc = 75 ]; then rm -f "$STATE/$APP/pending" || return 1; log "The app's own deploy lock is held (a manual deploy?); next run."; gh_state inactive "Busy; retrying"; return 0; fi
+  if [ $rc = 0 ] && [ -n "$CHECK" ]; then
+    RELEASE=$DIR/releases/$WANT SHA=$WANT DIR=$DIR APP=$APP sh -c "$CHECK" || rc=$?
+    [ $rc = 0 ] || log "Post-deploy check failed ($rc)."
+  fi
+  if [ $rc = 0 ]; then
+    if accept "$WANT" "${PREV:-none}" && rm -f "$STATE/$APP/failed" "$STATE/$APP/pending" "$STATE/$APP/rollback-failed"; then
+      log "Deployed $WANT."; gh_state success "Live"; return 0
+    fi
+    rc=1
+  fi
+  state_write failed "$WANT" || log "Could not persist failed candidate (pending intent retained)."
+  if [ -z "$PREV" ]; then
+    log "Deploy of $WANT failed ($rc) and there is no previous release to go back to."
+    receipt "failed=$WANT rollback=none"; gh_state failure "Failed; no previous release"; return 1
+  fi
+  log "Deploy of $WANT failed ($rc); rolling back to $PREV."
+  rb=0; NEWPREV=$PREV; PREV=$WANT; activate "$NEWPREV" || rb=$?
+  if [ "$rb" = 0 ]; then RELEASE=$DIR/releases/$NEWPREV SHA=$NEWPREV DIR=$DIR APP=$APP sh -c "$CHECK" || rb=$?; fi
+  PREV=$NEWPREV
+  if [ "$rb" = 0 ]; then accept "$PREV" "$WANT" && receipt "failed=$WANT rolled_back_to=$PREV" && rm -f "$STATE/$APP/pending" || rb=1; fi
+  if [ $rb = 0 ]; then
+    log "Rolled back: $PREV is running again."
+    gh_state failure "Failed health check; rolled back to ${PREV%"${PREV#???????}"}"
+  else
+    state_write rollback-failed "$WANT $PREV" || true
+    log "ROLLBACK FAILED ($rb): $APP needs a person."; receipt "failed=$WANT rollback_failed=$PREV"
+    gh_state error "Failed, and rollback failed"
+  fi
+  return 1
+}
+
+apps() { if [ $# -gt 0 ]; then printf '%s\n' "$@"; else for f in "$ETC"/apps.d/*.conf; do [ -e "$f" ] && basename "$f" .conf; done; fi; }
+
+cmd=${1:-run}; [ $# -eq 0 ] || shift
+case $cmd in
+  run)
+    status=0
+    for a in $(apps "$@"); do ( run_app "$a" ) || status=1; done
+    exit $status ;;
+  deploy) valid_sha "${2:?full expected SHA}" || exit 1; run_app "${1:?app}" "$2" ;;
+  status)
+    for a in $(apps "$@"); do
+      ( load "$a"
+        printf '%s: branch %s at %s, running %s' "$APP" "$BRANCH" "$(head_of_branch 2>/dev/null || echo '?')" "$(current)"
+        [ ! -s "$STATE/$APP/failed" ] || printf ', failed %s' "$(cat "$STATE/$APP/failed")"
+        [ ! -e "$STATE/$APP/paused" ] || printf ', PAUSED'
+        [ ! -e "$STATE/$APP/pending" ] || printf ', PENDING %s' "$(cat "$STATE/$APP/pending")"
+        [ ! -e "$STATE/$APP/rollback-failed" ] || printf ', ROLLBACK-FAILED %s' "$(cat "$STATE/$APP/rollback-failed")"
+        echo )
+    done ;;
+  pause)  load "${1:?app}"; touch "$STATE/$APP/paused"; log "Paused." ;;
+  resume) load "${1:?app}"; lock; rm -f "$STATE/$APP/paused"; log "Resumed." ;;
+  retry)  load "${1:?app}"; lock; rm -f "$STATE/$APP/failed"; log "The failed commit will be tried again." ;;
+  rollback)
+    load "${1:?app}"
+    lock
+    [ ! -e "$STATE/$APP/pending" ] || { log "Unresolved deployment intent."; exit 1; }
+    PREV=$(current)
+    if [ -f "$STATE/$APP/accepted" ]; then
+      read -r recorded to < "$STATE/$APP/accepted"; [ "$recorded" = "$PREV" ] || exit 1
+    else
+      to=$(grep -o "deployed=[0-9a-f]* previous=[0-9a-f]*" "$DIR/shared/receipts.log" | grep "deployed=$PREV " | tail -1 | sed 's/.*previous=//')
+    fi
+    [ -n "$to" ] && [ -d "$DIR/releases/$to" ] || { log "No previous release recorded for $PREV."; exit 1; }
+    touch "$STATE/$APP/paused"
+    log "Rolling back $PREV -> $to and pausing (autodeploy resume $APP to deploy again)."
+    valid_sha "$to" && [ -n "$COMPATIBLE" ] && RELEASE=$DIR/releases/$to SHA=$to PREV=$PREV DIR=$DIR APP=$APP sh -c "$COMPATIBLE" || exit 1
+    state_write pending "$PREV $to" || exit 1
+    if activate "$to" && RELEASE=$DIR/releases/$to SHA=$to DIR=$DIR APP=$APP sh -c "$CHECK" && accept "$to" "$PREV"; then
+      receipt "manual_rollback=$PREV rolled_back_to=$to" && rm -f "$STATE/$APP/pending"
+    else state_write rollback-failed "$PREV $to"; receipt "manual_rollback=$PREV rollback_failed=$to"; exit 1; fi ;;
+  with-lock) load "${1:?app}"; shift; lock; exec "$@" ;;
+  reconcile)
+    load "${1:?app}"; lock; PREV=$(current)
+    valid_sha "$PREV" && [ -n "$CHECK" ] && RELEASE=$DIR/releases/$PREV SHA=$PREV DIR=$DIR APP=$APP sh -c "$CHECK" &&
+      receipt "reconciled=$PREV" && rm -f "$STATE/$APP/pending" "$STATE/$APP/rollback-failed" ;;
+  *) sed -n '2,/^set -eu/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2 ;;
+esac

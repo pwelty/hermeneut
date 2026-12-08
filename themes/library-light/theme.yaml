@@ -1,0 +1,26 @@
+id: library-light
+label: Library (light)
+shell: library
+results: [list, cards, table]
+description: Compact two-pane discovery shell with persistent navigation, in the house style (warm paper, slate band, semantic color).
+# House style, light: warm paper, slate band, sun accent, sharp corners.
+tokens:
+  background: "#f7f6f3"   # warm paper
+  surface: "#fffefa"
+  text: "#22252a"         # ink
+  muted: "#505761"        # ink-soft
+  accent: "#1d4ed8"       # ready blue
+  border: "#dcd7cc"       # rule
+  success: "#047857"      # shipped
+  warning: "#b45309"      # watching
+  danger: "#b91c1c"       # decide
+  band: "#1f2937"         # slate header band
+  highlight: "#ffb703"    # sun
+  font_body: system-sans
+  font_heading: system-sans
+  font_mono: system-mono
+  font_size: 15
+  line_height: 1.55
+  content_width: 52
+  spacing: 0.85
+  radius: 0

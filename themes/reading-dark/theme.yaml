@@ -1,0 +1,26 @@
+id: reading-dark
+label: Reading (dark)
+shell: reading
+results: [list, cards, table]
+description: Wide reading sheet with collapsible navigation, in the house style's dark palette.
+# House style, dark: the dark semantic values on a slate ground.
+tokens:
+  background: "#11161d"
+  surface: "#1b222c"
+  text: "#ece8df"
+  muted: "#a9afb8"
+  accent: "#7ba3dd"       # ready blue (dark)
+  border: "#344154"       # slate-soft
+  success: "#58b183"      # shipped (dark)
+  warning: "#d9a94a"      # watching (dark)
+  danger: "#de7676"       # decide (dark)
+  band: "#ffb703"         # sun band carries the header on dark
+  highlight: "#ffb703"    # sun
+  font_body: system-sans
+  font_heading: system-sans
+  font_mono: system-mono
+  font_size: 18
+  line_height: 1.65
+  content_width: 68
+  spacing: 1.2
+  radius: 0

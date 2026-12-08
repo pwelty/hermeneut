@@ -1,0 +1,19 @@
+# Proposed additions to the monitoring stack's prometheus.yml (not a complete config).
+scrape_configs:
+  - job_name: hermeneut
+    scheme: https
+    metrics_path: /metrics
+    scrape_interval: 30s
+    scrape_timeout: 5s
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/hermeneut-metrics-token
+    static_configs:
+      # Hostname only, no ':443'.
+      - targets: ['hermeneut.example-tailnet.ts.net']
+        labels:
+          service: hermeneut
+          environment: production
+# And in the existing blackbox-http job's targets (same relabel chain, http_2xx module). /health/ready needs no
+# sign-in and answers 503 when the database is down or the build revision is unknown:
+#   - https://hermeneut.example-tailnet.ts.net/health/ready

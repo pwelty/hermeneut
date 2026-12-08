@@ -1,0 +1,44 @@
+schema_version: 1
+workspace: personal
+default_theme: library-light
+themes: [library-light, reading-dark]
+appearance:
+  library-light:
+    tokens:
+      accent: "#7c3aed"
+    density: compact
+    layout: library
+    results: list
+defaults:
+  layout: library
+  results: list
+  density: comfortable
+  sort: relevance
+views:
+  - id: procedures
+    label: Procedures across projects
+    query: '"how to" OR runbook'
+    filters:
+      formats: [markdown, html]
+    sort: relevance
+    layout: library
+    results: list
+    group_by: project
+  - id: all-material
+    label: All material
+    query: ''
+    filters: {}
+    sort: title
+    layout: reading
+    results: cards
+    group_by: none
+navigation:
+  - id: procedures-link
+    label: Procedures
+    view: procedures
+  - id: all-link
+    label: All material
+    view: all-material
+  - id: native-tags
+    label: Source tags
+    dynamic_group: tag

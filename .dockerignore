@@ -1,0 +1,15 @@
+# Keep the image to what it runs: no local state, secrets, history or deployment files.
+.git
+node_modules
+var
+config/*.yaml
+.env
+.env.*
+!.env.example
+deploy
+docs
+history
+test
+*.md
+!README.md
+.DS_Store

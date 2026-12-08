@@ -1,0 +1,141 @@
+# Hermeneut on a Docker host, reached only over your tailnet. Three containers share one network namespace, the Tailscale sidecar's:
+#   ts         joins the tailnet as its own machine (hermeneut) and serves https://hermeneut.<tailnet> to 127.0.0.1:3000
+#   mirror     copies the projects' Markdown, HTML and plain text from a read-only Samba share, every 2 minutes
+#   hermeneut  indexes that copy and serves the reader on 127.0.0.1:3000; nothing outside the namespace can reach it
+# No host ports are published. See docs/DEPLOY.md.
+name: hermeneut
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "5" }
+
+services:
+  ts:
+    image: tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
+    hostname: ${TS_HOSTNAME:-hermeneut}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      TS_HOSTNAME: ${TS_HOSTNAME:-hermeneut}
+      # Optional and used once: without it the log prints a sign-in link to approve the machine.
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_AUTH_ONCE: "true"
+      TS_EXTRA_ARGS: ${TS_EXTRA_ARGS:-}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      # Kernel networking, so the copier in this namespace can open SMB connections to the file server directly.
+      TS_USERSPACE: "false"
+      # /healthz on loopback inside the shared namespace: healthy once the machine is signed in to the tailnet.
+      TS_ENABLE_HEALTH_CHECK: "true"
+      TS_LOCAL_ADDR_PORT: 127.0.0.1:9002
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9002/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30m
+      start_interval: 5s
+    mem_limit: 256m
+    pids_limit: 128
+    volumes:
+      - ts-state:/var/lib/tailscale
+      - ./serve.json:/config/serve.json:ro
+    devices: [/dev/net/tun:/dev/net/tun]
+    cap_add: [net_admin]
+
+  mirror:
+    build: ./mirror
+    platform: linux/amd64
+    image: hermeneut-mirror:${HERMENEUT_BUILD_SHA:-dev}
+    network_mode: service:ts
+    depends_on: [ts]
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      PROJECTS_SMB_HOST: ${PROJECTS_SMB_HOST:?set PROJECTS_SMB_HOST, the file server's tailnet address}
+      PROJECTS_SMB_SHARE: ${PROJECTS_SMB_SHARE:-hermeneut}
+      PROJECTS_SMB_USER: ${PROJECTS_SMB_USER:-hermeneut}
+      MIRROR_INTERVAL: ${MIRROR_INTERVAL:-120}
+      # What to walk (docs/CONFIGURATION.md, "Projects mode settings"); empty means the default. The copier and
+      # Hermeneut read the same values.
+      HERMENEUT_FILE_TYPES: ${HERMENEUT_FILE_TYPES:-}
+      HERMENEUT_SKIP_DIRS: ${HERMENEUT_SKIP_DIRS:-}
+      HERMENEUT_SKIP_PROJECTS: ${HERMENEUT_SKIP_PROJECTS:-}
+      HERMENEUT_SKIP_WORKTREES: ${HERMENEUT_SKIP_WORKTREES:-}
+    volumes:
+      - mirror:/mirror
+      - ./secrets/smb-password:/run/secrets/smb-password:ro
+      # This installation's own copier rules (up.sh makes it, empty unless you add some); see mirror/filter.txt.
+      - ./mirror-filter.txt:/etc/hermeneut/site-filter.txt:ro
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    pids_limit: 128
+    healthcheck:
+      # Healthy once a copy has finished in the last 10 minutes.
+      test: ["CMD-SHELL", "test -n \"$$(find /mirror/.last-sync -mmin -10 2>/dev/null)\""]
+      interval: 15s
+      start_period: 20m
+      start_interval: 5s
+
+  hermeneut:
+    build: { context: ../.., args: { HERMENEUT_BUILD_SHA: "${HERMENEUT_BUILD_SHA:-unknown}" } }
+    platform: linux/amd64
+    image: hermeneut:${HERMENEUT_BUILD_SHA:-dev}
+    network_mode: service:ts
+    depends_on:
+      # Wait for the first full copy: projects are adopted from it when Hermeneut starts.
+      mirror: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      HERMENEUT_PROJECTS_DIR: /data/projects
+      # Where projects mode keeps its config and database, so `docker compose exec hermeneut node src/cli.ts …` finds them.
+      HERMENEUT_CONFIG_DIR: /data/projects/config
+      HERMENEUT_DATA_DIR: /data/projects/var
+      # Prometheus scrapes /metrics with this token; the copier's finish time feeds the copy-freshness metric.
+      HERMENEUT_METRICS_TOKEN_FILE: /run/secrets/metrics-token
+      HERMENEUT_MIRROR_STAMP: /mirror/.last-sync
+      HERMENEUT_FILE_TYPES: ${HERMENEUT_FILE_TYPES:-}
+      HERMENEUT_SKIP_DIRS: ${HERMENEUT_SKIP_DIRS:-}
+      HERMENEUT_SKIP_PROJECTS: ${HERMENEUT_SKIP_PROJECTS:-}
+      HERMENEUT_SKIP_WORKTREES: ${HERMENEUT_SKIP_WORKTREES:-}
+      HERMENEUT_EXCLUDE: ${HERMENEUT_EXCLUDE:-}
+    command:
+      - node
+      - scripts/projects.ts
+      - --root
+      - /mirror/projects
+      - --port
+      - "3000"
+      - --auth
+      - tailscale
+      - --identity
+      - ${HERMENEUT_ADMIN:?set HERMENEUT_ADMIN to the admin's Tailscale login}
+      - --origin
+      - https://${TS_HOSTNAME:-hermeneut}.${TAILNET:?set TAILNET, e.g. example-tailnet.ts.net}
+    volumes:
+      - data:/data
+      - mirror:/mirror:ro
+      - ./secrets/metrics-token:/run/secrets/metrics-token:ro
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 2g   # the online backup copies the database inside this container (about 1 GB of index at 10,000 docs)
+    pids_limit: 256
+    healthcheck:
+      # Ready = database answers, migrations applied, known build revision.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 5m
+      start_interval: 5s
+
+volumes:
+  ts-state: {}
+  mirror: {}   # the copy of the projects' docs; rebuilt from the share at any time
+  data: {}     # SQLite and settings, on the host's local disk
+
+networks:
+  default:
+    # An explicit subnet, for hosts whose automatic Docker address pools are used up. Change HERMENEUT_SUBNET if this
+    # one is taken on yours. Only the sidecar joins it.
+    ipam:
+      config: [{ subnet: "${HERMENEUT_SUBNET:-10.233.0.0/28}" }]
