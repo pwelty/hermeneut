@@ -2,7 +2,9 @@
 
 What changed in Hermeneut, newest first, written for the people who run and use it.
 
-## Unreleased (1.0.0)
+## Unreleased
+
+## 1.0.0 (2026-12-08)
 
 The first public release. Hermeneut was built and used as a private project from November 2026; this summarises
 where it arrived.
