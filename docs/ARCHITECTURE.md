@@ -28,6 +28,8 @@ worker (same image, separate command)
   -> durable jobs -> same source adapters -> atomic index generations
 ```
 
+Search and type-ahead both run on SQLite FTS5 (`src/search.ts`). The index vocabulary (`fts_vocab`, an fts5vocab view, migration 003) supplies completions and typo candidates, so there is no second index to keep in step. Results are ranked and paged first, then only that page's rows are read; snippets and marks are cut in JavaScript from the first 200 KB of each page row, because FTS5's `snippet()` scores every match before sorting and takes seconds on large documents. The quick-search overlay is Algolia's Autocomplete (MIT), vendored as one file in `public/vendor/` (see its README) rather than an npm dependency, which would pull in Algolia's client libraries.
+
 One repository, one domain implementation, one database. Suggested layout: `src/{routes,domain,sources,search,render,auth,config,views,ui}`, `src/worker.ts`, `migrations/`, `config/`, `themes/`, `tests/{unit,integration,browser,fixtures}`, `scripts/`, `deploy/`, `var/`. Do not create a generic plugin framework first. Adapter interfaces cover enumerate/read/version/capabilities/save; unsupported save is explicit.
 
 `var/` is private, gitignored, mode 0700: `hermeneut.sqlite`, managed checkouts/objects, source snapshots, operation payloads, and temporary scan staging. Runtime state stays on a local volume owned by this project, never NFS SQLite or a second authored document repository. Source credentials are restricted mounted files/env references, outside versioned config. Document bytes and index contents must not enter logs or public build artifacts.

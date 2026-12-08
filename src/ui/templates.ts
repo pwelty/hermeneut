@@ -30,15 +30,16 @@ export function page(p: PageProps) {
   return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${p.title} · Hermeneut</title>
-<link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/theme.css?t=${p.appearance.theme.id}&amp;d=${p.appearance.density}">
+<link rel="stylesheet" href="/static/vendor/autocomplete-theme-classic.min.css"><link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/theme.css?t=${p.appearance.theme.id}&amp;d=${p.appearance.density}">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
-<script src="/static/htmx.js" defer></script><script src="/static/app.js" defer></script>
+<script src="/static/htmx.js" defer></script><script src="/static/vendor/autocomplete-js.min.js" defer></script><script src="/static/app.js" defer></script>
 ${p.csrf ? html`<meta name="csrf-token" content="${p.csrf}">` : ''}
 </head>
 <body class="shell-${shell} density-${p.appearance.density}" hx-headers='${raw(JSON.stringify({ 'X-CSRF-Token': p.csrf ?? '' }).replace(/'/g, '&#39;'))}'>
 <a class="skip" href="#main">Skip to content</a>
 <header class="topbar">
   <a class="brand" href="/"><span class="mark" aria-hidden="true">H</span>Hermeneut</a>
+  <div id="quick-search" class="quick-search"></div>
   <nav class="primary" aria-label="Primary"><a href="/search">Search</a><a href="/views">Views</a><a href="/sources">Sources</a><a href="/appearance">Appearance</a></nav>
   ${cov ? html`<a class="coverage" href="/sources" title="Source coverage">${cov.total} sources${cov.stale ? html` · <span class="badge warn">${cov.stale} stale</span>` : ''}${cov.failed ? html` · <span class="badge bad">${cov.failed} unavailable</span>` : ''}</a>` : ''}
   ${p.who ? html`<span class="who">${p.who} (${p.role})</span>` : ''}

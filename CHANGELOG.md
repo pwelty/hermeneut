@@ -4,6 +4,12 @@ What changed in Hermeneut, newest first, written for the people who run and use 
 
 ## Unreleased
 
+- Quick search: a search box in the header of every page (⌘K / Ctrl K or `/`) shows results as you type, with the
+  matched words marked, tags and projects that match, typo tolerance and keyboard navigation. Built on Algolia's
+  open-source Autocomplete library and Hermeneut's own index; nothing is sent anywhere.
+- The Search page retries a query that finds nothing with the nearest spellings, and says so.
+- Search is much faster on large documents: a common word over a 10,000-document library went from seconds to
+  tens of milliseconds, because excerpts are now cut only for the page shown.
 - `npm start` now runs Hermeneut over your folders (what `npm run projects` did, which still works). The server for
   a hand-written `config/sources.yaml` is `npm run server`.
 

@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { createTwoFilesPatch } from 'diff'
 import { type Ctx, sourceStatus, gitFor, scanSource, docId } from './indexer.ts'
 import { type Principal, principalForIdentity, principalForToken, sourceAccess, readableSources, canManage, canEditShared, AuthError } from './auth.ts'
-import { search, facets, parseQuery, QuerySyntaxError, type SearchRequest } from './search.ts'
+import { search, facets, parseQuery, QuerySyntaxError, suggest, correctQuery, fold, type SearchRequest, type Correction } from './search.ts'
 import { renderDocument, renderPreview, parseSource } from './parse.ts'
 import { submitEdit, publicOperation, retryOperation, versionToken, EditError, PHASE_LABEL, operationRow } from './edits.ts'
 import { enqueue } from './jobs.ts'
@@ -89,7 +89,7 @@ export function createApp(ctx: Ctx, opts: AppOptions) {
     return c.body(renderMetrics(ctx, opts.buildSha), 200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8', 'Cache-Control': 'no-store' })
   })
   app.get('/static/htmx.js', c => { c.header('Cache-Control', 'public, max-age=3600'); return c.body(readFileSync(join(ROOT, 'node_modules/htmx.org/dist/htmx.min.js')), 200, { 'Content-Type': 'text/javascript; charset=utf-8' }) })
-  for (const f of ['app.css', 'app.js', 'openapi.json']) app.get(`/static/${f}`, c => { c.header('Cache-Control', 'public, max-age=300'); return c.body(readFileSync(join(ROOT, 'public', f)), 200, { 'Content-Type': f.endsWith('.css') ? 'text/css; charset=utf-8' : f.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'application/json' }) })
+  for (const f of ['app.css', 'app.js', 'openapi.json', 'vendor/autocomplete-js.min.js', 'vendor/autocomplete-theme-classic.min.css']) app.get(`/static/${f}`, c => { c.header('Cache-Control', 'public, max-age=300'); return c.body(readFileSync(join(ROOT, 'public', f)), 200, { 'Content-Type': f.endsWith('.css') ? 'text/css; charset=utf-8' : f.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'application/json' }) })
 
   // Authentication: bearer tokens (agents) or the verified identity boundary (humans).
   app.use('*', async (c, next) => {
@@ -222,7 +222,16 @@ export function createApp(ctx: Ctx, opts: AppOptions) {
     const p = c.get('p')
     const { req, view, results, group } = searchRequest(c, p)
     let res: ReturnType<typeof search> | null = null, err: string | null = null, fac: ReturnType<typeof facets> | null = null
-    try { res = search(db, req); fac = facets(db, req) } catch (e) { if (e instanceof QuerySyntaxError) err = e.message; else throw e }
+    let corrected: Correction[] = []
+    try {
+      res = search(db, req)
+      // Nothing found: retry once with the nearest spellings of any word the index doesn't know, and say so.
+      if (res.total === 0 && req.q.trim()) {
+        const fix = correctQuery(db, parseQuery(req.q))
+        if (fix.corrections.length) { const again = search(db, req, fix.parsed); if (again.total) { res = again; corrected = fix.corrections } }
+      }
+      if (!corrected.length) fac = facets(db, req)
+    } catch (e) { if (e instanceof QuerySyntaxError) err = e.message; else throw e }
     const L = labels()
     const qs = (over: Record<string, string | number>) => { const u = new URL(c.req.url); for (const [k, v] of Object.entries(over)) u.searchParams.set(k, String(v)); return u.pathname + u.search }
     const tpl = RESULT_TEMPLATES[results] ?? RESULT_TEMPLATES.list
@@ -230,6 +239,7 @@ export function createApp(ctx: Ctx, opts: AppOptions) {
     const facetBox = (title: string, key: string, rows: any[], label: (v: string) => string = v => v) => rows.length ? html`<details><summary>${title} (${rows.length})</summary><ul>${rows.slice(0, 30).map(r => html`<li><a href="${qs({ [key]: r.value, page: 1 })}">${label(r.value)}</a> <span class="muted small">${r.n}</span></li>`)}</ul></details>` : ''
     const region = html`<div id="results-region" aria-live="polite">
       ${err ? html`<div class="notice bad" role="alert"><strong>Search syntax:</strong> ${err}</div>` : ''}
+      ${corrected.length ? html`<div class="notice" role="status">No exact matches for ${corrected.map((k, i) => html`${i ? ', ' : ''}<strong>${k.from}</strong>`)}. Showing results for ${corrected.map((k, i) => html`${i ? ', ' : ''}${k.to.map((w, j) => html`${j ? ' or ' : ''}<strong>${w}</strong>`)}`)}.</div>` : ''}
       ${res ? html`<h2 id="results-heading" tabindex="-1">${res.total === 1 ? '1 matching document' : `${res.total} matching documents`}${res.total ? html` <span class="muted small">page ${req.page} of ${lastPage}</span>` : ''}</h2>
         ${fac ? html`<div class="facets">${facetBox('Projects', 'projects', fac.projects, v => L.project[v] ?? v)}${facetBox('Sources', 'sources', fac.sources, v => L.source[v] ?? v)}${facetBox('Tags', 'tags', fac.tags)}${facetBox('Categories', 'categories', fac.categories)}${facetBox('Formats', 'formats', fac.formats)}</div>` : ''}
         ${res.total === 0 ? html`<div class="notice">${readable(p).length === 0 ? 'No sources are available to you yet. An administrator registers sources in config/sources.yaml and grants access.' : html`No documents match. <a href="/search">Clear the query and filters</a>.`}</div>` : ''}
@@ -257,6 +267,27 @@ export function createApp(ctx: Ctx, opts: AppOptions) {
   }
   app.get('/', searchPage)
   app.get('/search', searchPage)
+
+  // Type-ahead for the quick-search box (public/app.js): JSON, same session and source permissions as the website.
+  app.get('/search/suggest', c => {
+    const p = c.get('p')
+    const q = (c.req.query('q') ?? '').slice(0, 200)
+    const sources = readable(p)
+    const r = suggest(db, { q, sources, limit: 7 })
+    const L = labels()
+    const where = (project: string, source: string) => L.sole.has(source) ? L.project[project] ?? project : `${L.project[project] ?? project} / ${L.source[source] ?? source}`
+    // Projects whose name has a word starting with the last word typed (two letters or more).
+    const last = fold(q.trim().split(/\s+/).at(-1) ?? '')
+    const visible = new Set(sources.map(id => config.source(id)?.project).filter(Boolean))
+    const projects = [...last].length >= 2 && !/\s$/.test(q) ? config.sources.projects.filter(pr => visible.has(pr.id) && fold(pr.label).split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(last))).slice(0, 3) : []
+    return c.json({
+      q, page_query: r.page_query, corrections: r.corrections,
+      documents: r.items.map(i => ({ id: i.id, url: `/documents/${i.id}`, title: i.title, where: where(i.project, i.source), path: i.path, media: i.media, snippet: i.snippet })),
+      tags: r.tags.map(t => ({ ...t, url: `/search?tags=${encodeURIComponent(t.value)}` })),
+      projects: projects.map(pr => ({ id: pr.id, label: pr.label, url: `/search?projects=${encodeURIComponent(pr.id)}` })),
+      all_url: `/search?q=${encodeURIComponent(r.page_query)}`,
+    })
+  })
 
   app.get('/theme.css', c => { c.header('Cache-Control', 'private, max-age=0, must-revalidate'); return c.body(tokenCss(appearanceFor(c)), 200, { 'Content-Type': 'text/css; charset=utf-8' }) })
 

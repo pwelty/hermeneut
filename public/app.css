@@ -182,6 +182,57 @@ textarea.source{width:100%;min-height:24rem;line-height:1.45;white-space:pre;tab
 .diff .hunk{color:var(--muted)}
 .editor-actions{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:var(--space) 0}
 .swatch{display:inline-block;width:1em;height:1em;border:1px solid var(--border);vertical-align:middle}
+/* Quick search (⌘K): Algolia Autocomplete's classic theme (vendor CSS), restyled with the house tokens.
+   Square corners, a sun focus ring, monospaced kickers for section headers, and sun-marked matches. */
+.quick-search{flex:1 1 16rem;max-width:30rem;min-width:12rem}
+.aa-DetachedSearchButton{height:2.4rem;width:100%;border:1.5px solid var(--border);border-radius:var(--radius);background:var(--background);color:var(--muted);font:400 .92rem/1 var(--font-body);letter-spacing:normal;text-transform:none;padding:0 .6rem;gap:.5rem;box-shadow:none}
+.aa-DetachedSearchButton:hover{border-color:var(--text);color:var(--text);background:var(--background)}
+.aa-SubmitButton,.aa-ClearButton,.aa-LoadingIndicator{background:none;border:0;padding:0 .5rem;box-shadow:none}
+.aa-SubmitButton:hover,.aa-ClearButton:hover{background:none}
+.aa-DetachedSearchButton:focus-visible{outline:3px solid var(--accent);outline-offset:2px;box-shadow:0 0 0 6px color-mix(in srgb,var(--highlight) 45%,transparent)}
+.aa-DetachedSearchButtonIcon{color:var(--text);width:auto;cursor:inherit}
+.aa-DetachedSearchButtonPlaceholder,.aa-DetachedSearchButtonQuery{flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aa-DetachedSearchButtonQuery{color:var(--text)}
+.qs-shortcut{margin-left:auto;font-size:.75em;color:var(--muted);white-space:nowrap}
+.aa-DetachedOverlay{background:rgb(17 22 29/.55);backdrop-filter:blur(2px)}
+.aa-DetachedContainer{background:var(--surface);color:var(--text);border-radius:var(--radius);box-shadow:.5rem .5rem 0 var(--highlight),0 18px 48px -12px rgb(0 0 0/.45);font-family:var(--font-body);font-size:var(--font-size)}
+.aa-DetachedContainer--modal{top:8vh;max-width:min(46rem,calc(100vw - 2rem));border-top:.42rem solid var(--band)}
+.aa-DetachedContainer--modal .aa-PanelLayout{max-height:min(66vh,40rem)}
+.aa-DetachedFormContainer{border-bottom:.3rem solid var(--highlight);padding:.7rem .8rem}
+.aa-Form{border:2px solid var(--text);border-radius:var(--radius);background:var(--background);height:2.8rem}
+.aa-Form:focus-within{border-color:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--highlight) 45%,transparent)}
+.aa-Input,.aa-Input:focus{color:var(--text);background:transparent;font:600 1.05em var(--font-body)}
+.aa-Input::placeholder{color:var(--muted);font-weight:400}
+.aa-Form .aa-SubmitIcon,.aa-Form .aa-ClearIcon,.aa-Form .aa-LoadingIcon{color:var(--text)}
+.aa-DetachedCancelButton{color:var(--text);border:1.5px solid var(--border);border-radius:var(--radius);font:800 .72rem/1 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;padding:.55rem .7rem;margin-left:.5rem;background:var(--surface);white-space:nowrap;flex:none;height:auto}
+.aa-DetachedCancelButton:hover{border-color:var(--accent);color:var(--accent);background:var(--surface)}
+.aa-Panel,.aa-DetachedContainer .aa-Panel,.aa-PanelLayout,.aa-DetachedContainer .aa-PanelLayout{background:var(--surface);color:var(--text);border-radius:var(--radius);box-shadow:none}
+.aa-PanelLayout{padding:.4rem .8rem .8rem}
+.aa-Source{margin:0}
+.aa-SourceHeader{display:flex;align-items:center;gap:.6rem;margin:.9rem 0 .3rem}
+.aa-SourceHeaderTitle{background:none;color:var(--warning);font:800 .7rem/1.3 var(--font-mono);letter-spacing:.14em;text-transform:uppercase;padding:0 .6rem 0 0}
+.aa-SourceHeaderLine{flex:1;border-bottom:1.5px solid var(--border);opacity:1;margin:0;padding:0}
+.aa-List{margin:0;padding:0}
+.aa-Item{border-radius:var(--radius);border-left:.3rem solid transparent;min-height:0;padding:0;color:var(--text);cursor:pointer}
+.aa-Item[aria-selected=true]{background:color-mix(in srgb,var(--accent) 10%,var(--surface));border-left-color:var(--accent)}
+.aa-ItemLink{display:flex;justify-content:flex-start;color:inherit;text-decoration:none;font-weight:400;padding:.5rem .6rem;width:100%;text-align:left}
+.aa-ItemLink:hover{color:inherit}
+.qs-doc{flex-direction:column;align-items:flex-start;gap:.12rem}
+.qs-title{font-weight:850;font-size:1.02em;line-height:1.3;color:var(--accent)}
+.aa-Item[aria-selected=true] .qs-title{text-decoration:underline;text-decoration-thickness:.08em;text-underline-offset:.16em}
+.qs-where{font:600 .74rem/1.4 var(--font-mono);color:var(--muted)}
+.qs-where code{background:none;border:0;padding:0;font-size:1em}
+.qs-snippet{font-size:.88em;line-height:1.45;color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.aa-Item mark{background:color-mix(in srgb,var(--highlight) 48%,transparent);color:inherit;font-weight:inherit;padding:0 .08em}
+.qs-chip{align-items:baseline;gap:.7rem}
+.qs-project{font-weight:850;color:var(--accent)}
+.qs-count{font:600 .74rem/1.4 var(--font-mono);color:var(--muted)}
+.qs-all{display:block;color:var(--text);margin-top:.4rem;font-size:.92em;border-top:1.5px solid var(--border)}
+.qs-note{margin:.7rem 0 .2rem;padding:.45rem .7rem;border-left:.35rem solid var(--warning);background:color-mix(in srgb,var(--warning) 10%,var(--surface));font-size:.9em}
+.qs-keys{display:flex;gap:1.1rem;justify-content:flex-end;padding:.45rem .9rem;border-top:1.5px solid var(--border);font:600 .7rem/1.4 var(--font-mono);color:var(--muted)}
+.qs-keys kbd{margin-right:.2rem;font-size:.95em}
+@media (max-width:760px){.quick-search{order:3;flex-basis:100%;max-width:none}.qs-shortcut,.qs-keys{display:none}}
+
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:var(--space)}
 
 .density-compact .results.list>li{padding-top:calc(var(--space)*.45);padding-bottom:calc(var(--space)*.45)}

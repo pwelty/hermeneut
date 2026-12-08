@@ -104,3 +104,92 @@
   })
   window.addEventListener('resize', closeMenu)
 })()
+
+// Quick search: type-ahead results in a ⌘K / Ctrl K box on every page, using Algolia's open-source Autocomplete
+// library (MIT, served from /static/vendor) over Hermeneut's own index at /search/suggest. Nothing leaves the server.
+// Without JavaScript the box is absent and the Search page works as before.
+;(function () {
+  'use strict'
+  var lib = window['@algolia/autocomplete-js']
+  var container = document.getElementById('quick-search')
+  if (!lib || !container) return
+  var mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+  var shortcut = mac ? '⌘K' : 'Ctrl K'
+
+  // One request per pause in typing; a newer keystroke cancels the older request.
+  var timer = null, inflight = null, cache = {}
+  function fetchSuggest(query) {
+    if (cache[query]) return Promise.resolve(cache[query])
+    return new Promise(function (resolve) {
+      clearTimeout(timer)
+      timer = setTimeout(function () {
+        if (inflight) inflight.abort()
+        inflight = new AbortController()
+        fetch('/search/suggest?q=' + encodeURIComponent(query), { signal: inflight.signal, credentials: 'same-origin', headers: { Accept: 'application/json' } })
+          .then(function (r) { return r.ok ? r.json() : null })
+          .then(function (data) { if (data) cache[query] = data; resolve(data) })
+          .catch(function () { resolve(null) })
+      }, 90)
+    })
+  }
+  function marked(parts, html) { return (parts || []).map(function (p) { return p.m ? html`<mark>${p.t}</mark>` : p.t }) }
+  function header(title) { return function (o) { return o.items.length ? o.html`<span class="aa-SourceHeaderTitle">${title}</span><div class="aa-SourceHeaderLine"></div>` : null } }
+  var url = function (o) { return o.item.url }
+  var go = function (o) { window.location.assign(o.item.url) }
+
+  var ac = lib.autocomplete({
+    container: container,
+    placeholder: 'Search documents',
+    detachedMediaQuery: '',
+    openOnFocus: false,
+    defaultActiveItemId: 0,
+    insights: false,
+    translations: { detachedSearchButtonTitle: 'Search (' + shortcut + ')', detachedCancelButtonText: 'Close', clearButtonTitle: 'Clear', submitButtonTitle: 'Search' },
+    onSubmit: function (o) {
+      var d = o.state.context.data
+      window.location.assign(d ? d.all_url : '/search?q=' + encodeURIComponent(o.state.query))
+    },
+    getSources: function (o) {
+      var query = o.query
+      if (!query.trim()) { o.setContext({ data: null }); return [] }
+      return fetchSuggest(query).then(function (data) {
+        o.setContext({ data: data })
+        if (!data) return []
+        return [
+          { sourceId: 'documents', getItems: function () { return data.documents }, getItemUrl: url, onSelect: go,
+            templates: {
+              header: header('Documents'),
+              item: function (p) {
+                var it = p.item, html = p.html
+                return html`<a class="aa-ItemLink qs-doc" href="${it.url}"><span class="qs-title">${marked(it.title, html)}</span><span class="qs-where">${it.where} · <code>${it.path}</code></span>${it.snippet.length ? html`<span class="qs-snippet">${marked(it.snippet, html)}</span>` : ''}</a>`
+              },
+            } },
+          { sourceId: 'tags', getItems: function () { return data.tags }, getItemUrl: url, onSelect: go,
+            templates: { header: header('Tags'), item: function (p) { return p.html`<a class="aa-ItemLink qs-chip" href="${p.item.url}"><span class="tag">#${p.item.value}</span><span class="qs-count">${p.item.n} documents</span></a>` } } },
+          { sourceId: 'projects', getItems: function () { return data.projects }, getItemUrl: url, onSelect: go,
+            templates: { header: header('Projects'), item: function (p) { return p.html`<a class="aa-ItemLink qs-chip" href="${p.item.url}"><span class="qs-project">${p.item.label}</span><span class="qs-count">all its documents</span></a>` } } },
+          { sourceId: 'all', getItems: function () { return [{ url: data.all_url, q: data.page_query }] }, getItemUrl: url, onSelect: go,
+            templates: { item: function (p) { return p.html`<a class="aa-ItemLink qs-all" href="${p.item.url}">See every result for <strong>${p.item.q}</strong> on the Search page →</a>` } } },
+        ]
+      })
+    },
+    render: function (o, root) {
+      var d = o.state.context.data, html = o.html
+      var fixes = d && d.corrections && d.corrections.length
+        ? html`<div class="qs-note">Including results for ${d.corrections.map(function (k, i) { return html`${i ? ', ' : ''}<strong>${k.to[0]}</strong> (you typed ${k.from})` })}</div>` : ''
+      var empty = d && !d.documents.length && !d.tags.length && !d.projects.length ? html`<div class="qs-note">No documents match <strong>${o.state.query}</strong> yet.</div>` : ''
+      o.render(html`<div class="aa-PanelLayout aa-Panel--scrollable">${fixes}${empty}${o.children}</div><div class="qs-keys" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span></div>`, root)
+    },
+  })
+
+  // Show the shortcut on the button, and open the box with ⌘K / Ctrl K, or / when not typing elsewhere.
+  var button = container.querySelector('.aa-DetachedSearchButton')
+  if (button) { var k = document.createElement('kbd'); k.className = 'qs-shortcut'; k.textContent = shortcut; button.appendChild(k) }
+  function open() { var b = container.querySelector('.aa-DetachedSearchButton'); if (b && !document.querySelector('.aa-DetachedOverlay')) b.click() }
+  document.addEventListener('keydown', function (e) {
+    var typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); open() }
+    else if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey) { e.preventDefault(); open() }
+  })
+  window.hermeneutQuickSearch = ac
+})()
