@@ -54,6 +54,7 @@ services:
       PROJECTS_SMB_SHARE: ${PROJECTS_SMB_SHARE:-hermeneut}
       PROJECTS_SMB_USER: ${PROJECTS_SMB_USER:-hermeneut}
       MIRROR_INTERVAL: ${MIRROR_INTERVAL:-120}
+      MIRROR_CHECKERS: ${MIRROR_CHECKERS:-24}
       # What to walk (docs/CONFIGURATION.md, "Projects mode settings"); empty means the default. The copier and
       # Hermeneut read the same values.
       HERMENEUT_FILE_TYPES: ${HERMENEUT_FILE_TYPES:-}

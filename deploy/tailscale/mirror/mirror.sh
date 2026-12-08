@@ -64,7 +64,7 @@ while :; do
     echo "$(date -u +%FT%TZ) could not read the share's markers or hermeneut.conf files; keeping the last good copy"; sleep "${MIRROR_INTERVAL:-120}"; continue
   fi
   if rclone sync "projects:$PROJECTS_SMB_SHARE" /mirror/projects --filter-from /tmp/filter.txt --delete-excluded \
-      --checkers "${MIRROR_CHECKERS:-8}" --log-level ERROR --stats 0 --stats-one-line --stats-log-level ERROR; then
+      --checkers "${MIRROR_CHECKERS:-24}" --log-level ERROR --stats 0 --stats-one-line --stats-log-level ERROR; then
     date -u +%Y-%m-%dT%H:%M:%SZ > /mirror/.last-sync
     echo "$(date -u +%FT%TZ) copy up to date ($(find /mirror/projects -type f | wc -l | tr -d ' ') files, $(( $(date +%s) - started )) s)"
   else
