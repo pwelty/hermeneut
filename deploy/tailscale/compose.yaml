@@ -69,12 +69,7 @@ services:
     security_opt: [no-new-privileges:true]
     mem_limit: 256m
     pids_limit: 128
-    healthcheck:
-      # Healthy once a copy has finished in the last 10 minutes.
-      test: ["CMD-SHELL", "test -n \"$$(find /mirror/.last-sync -mmin -10 2>/dev/null)\""]
-      interval: 15s
-      start_period: 20m
-      start_interval: 5s
+    # Its health check is in mirror/Dockerfile, so changing it recreates the copier on the next deploy (see up.sh).
 
   hermeneut:
     build: { context: ../.., args: { HERMENEUT_BUILD_SHA: "${HERMENEUT_BUILD_SHA:-unknown}" } }
