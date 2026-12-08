@@ -14,7 +14,8 @@
   },
   "scripts": {
     "dev": "HERMENEUT_AUTH_MODE=dev HERMENEUT_EMBEDDED_WORKER=1 node --disable-warning=ExperimentalWarning --watch src/server.ts",
-    "start": "node --disable-warning=ExperimentalWarning src/server.ts",
+    "start": "node --disable-warning=ExperimentalWarning scripts/projects.ts",
+    "server": "node --disable-warning=ExperimentalWarning src/server.ts",
     "worker": "node --disable-warning=ExperimentalWarning src/cli.ts worker",
     "typecheck": "tsc -p .",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts",

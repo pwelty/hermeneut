@@ -26,7 +26,7 @@ how it is deployed, which don't belong in the repository.
 ```sh
 npm test             # integration tests
 npm run typecheck
-npm run projects -- --root examples/projects   # the sample projects on http://127.0.0.1:3000
+npm start -- --root examples/projects   # the sample projects on http://127.0.0.1:3000
 npm run demo         # a sample with editable Git sources
 ```
 

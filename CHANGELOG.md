@@ -4,6 +4,9 @@ What changed in Hermeneut, newest first, written for the people who run and use 
 
 ## Unreleased
 
+- `npm start` now runs Hermeneut over your folders (what `npm run projects` did, which still works). The server for
+  a hand-written `config/sources.yaml` is `npm run server`.
+
 ## 1.0.0 (2026-12-08)
 
 The first public release. Hermeneut was built and used as a private project from November 2026; this summarises

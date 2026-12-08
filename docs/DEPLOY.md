@@ -5,7 +5,7 @@ folder will do. Monitoring, backups, sign-in and deploys are yours to set up the
 gives you a health endpoint (`/health/ready`), Prometheus-style metrics (`/metrics`) and an online `backup` command to
 hook into. This page is tips plus one worked example, which you can copy, adapt or ignore.
 
-- **On your own computer**, over a folder of projects: `npm run projects -- --root ~/Projects`. It binds to
+- **On your own computer**, over a folder of projects: `npm start -- --root ~/Projects`. It binds to
   `127.0.0.1` and signs you in as yourself. Nothing else is needed; see the README.
 - **Example: on a server, for your tailnet**, as described below: a small Docker Compose project reachable only
   over [Tailscale](https://tailscale.com), signs people in by their Tailscale identity, and reads your projects from a

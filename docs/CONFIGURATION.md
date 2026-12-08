@@ -4,7 +4,7 @@
 
 ## Projects mode settings
 
-Projects mode (`npm run projects`, and the Docker deployment) needs no YAML. It walks one or more folders of project
+Projects mode (`npm start`, and the Docker example) needs no YAML. It walks one or more folders of project
 folders and is tuned with environment variables, all optional. The defaults suit most machines. In the Docker
 deployment they go in `shared/.env`, and the copier and Hermeneut both read them.
 
@@ -24,7 +24,7 @@ So `HERMENEUT_SKIP_DIRS=+tmp,scratch` keeps the defaults and skips two more, and
 Markdown only. A bad value stops start-up with a message naming the variable.
 
 ```sh
-HERMENEUT_SKIP_DIRS=+drafts HERMENEUT_FILE_TYPES=md,txt npm run projects -- --root ~/Projects --root ~/Work
+HERMENEUT_SKIP_DIRS=+drafts HERMENEUT_FILE_TYPES=md,txt npm start -- --root ~/Projects --root ~/Work
 ```
 
 Whatever the settings say, hidden files and folders, `.env*`, and `secrets/` and `credentials/` folders are never

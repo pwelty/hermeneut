@@ -36,9 +36,9 @@ tool and a home network, all made up.
 - **Sources:** folders (read-only) and Git repositories. Git sources can also be edited in the browser: each save is
   a commit pushed back to the original repository, directly or on a review branch, with a receipt and honest conflict
   handling. Folder sources are never written to.
-- **Projects mode:** `npm run projects -- --root ~/Projects` turns every folder under one or more roots into a project
-  with one read-only source, and re-adopts the folder list every two minutes while it runs. What it reads is set with
-  a few environment variables.
+- **Folder mode:** `npm start -- --root ~/Documents` turns every folder under one or more roots into a collection
+  (a "project" in the app) with one read-only source, and re-adopts the folder list every two minutes while it runs.
+  What it reads is set with a few environment variables.
 - **Search:** SQLite full-text search with phrases, `OR`, exclusions, facets, sorting, grouping and paging.
 - **Views:** save any search as a view; build the navigation from views, projects and tags.
 - **Appearance:** two themes (light library, dark reading), with colours, fonts, sizes, widths and density adjustable
@@ -62,10 +62,10 @@ Needs Node 22.18 or later and `git`.
 ```sh
 git clone https://github.com/pwelty/hermeneut.git && cd hermeneut
 npm ci
-npm run projects -- --root examples/projects   # http://127.0.0.1:3000
+npm start -- --root examples/projects   # http://127.0.0.1:3000
 ```
 
-Then point it at your own folder: `npm run projects -- --root ~/Projects` (repeat `--root` for more than one). It
+Then point it at your own folder: `npm start -- --root ~/Documents` (repeat `--root` for more than one). It
 binds to `127.0.0.1` and signs you in as yourself. Its index lives in `var/projects`; nothing is written to the
 projects.
 
@@ -78,7 +78,7 @@ that with environment variables, no config file needed:
 ```sh
 HERMENEUT_FILE_TYPES=md \
 HERMENEUT_SKIP_DIRS=+drafts,scratch \
-npm run projects -- --root ~/Projects --root ~/Work
+npm start -- --root ~/Projects --root ~/Work
 ```
 
 | Setting | Default |
@@ -119,7 +119,7 @@ built-in `node:sqlite`. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) maps the co
 
 | Command | Purpose |
 |---|---|
-| `npm start` | Web process. Binds 127.0.0.1; `HERMENEUT_EMBEDDED_WORKER=1` runs jobs in-process. |
+| `npm run server` | Web process for a hand-written `config/sources.yaml`. Binds 127.0.0.1; `HERMENEUT_EMBEDDED_WORKER=1` runs jobs in-process. |
 | `npm run worker` | Durable worker: scans every `interval_seconds`, edit jobs, recovery at start. |
 | `npm run config:validate [files]` | Check `config/sources.yaml` and `config/views.yaml`, with file, field and line in each error. |
 | `npm run scan -- [--source id]` / `npm run rebuild` | Scan now; rebuild the derived index. |

@@ -1,6 +1,6 @@
 // Local read-only "projects folder" mode: index the documentation of every project under one or more directories.
-//   npm run projects -- --root ~/Projects [--root ~/Work] [--port 3000] [--identity you@localhost] [--setup]
-//   npm run projects -- --root /srv/projects --auth tailscale --identity you@github --origin https://host.tailnet.ts.net
+//   npm start -- --root ~/Projects [--root ~/Work] [--port 3000] [--identity you@localhost] [--setup]
+//   npm start -- --root /srv/projects --auth tailscale --identity you@github --origin https://host.tailnet.ts.net
 //     (server mode: trusts Tailscale-User-Login from Tailscale Serve on loopback; front it with `tailscale serve --bg --https=443 http://127.0.0.1:3000`)
 // Each immediate subdirectory of a root becomes a project with one read-only folder source. What is walked (file types,
 // folders and files skipped, top-level folders that aren't projects, git worktrees) comes from the HERMENEUT_* settings
