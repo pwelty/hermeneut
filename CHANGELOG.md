@@ -4,6 +4,8 @@ What changed in Hermeneut, newest first, written for the people who run and use 
 
 ## Unreleased
 
+## 1.2.0 (2026-12-09)
+
 - Docker: `compose.yaml` now runs folder mode over one folder on the machine (`HERMENEUT_FOLDER` in `.env`, see
   `.env.example`), the same thing `npm start` does. It replaces the older recipe for a hand-written
   `config/sources.yaml`, which `npm run server` still runs.
