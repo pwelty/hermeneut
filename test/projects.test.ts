@@ -59,3 +59,16 @@ test('settings choose what is walked: two roots, an extra skipped folder, only M
   assert.ok(!hits.includes('notes.txt') && !hits.includes('plain notes'), 'txt not read when only md is chosen')
   assert.ok(!hits.includes('Worktree copy'), 'worktree left out')
 })
+
+test('every option can come from the environment, as the Docker image runs it: Tailscale sign-in for the named admin', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'hm-projects-')), root = join(dir, 'projects')
+  mkdirSync(join(root, 'solo'), { recursive: true }); writeFileSync(join(root, 'solo', 'README.md'), '# Solo project\n\nHeliotrope.\n')
+  const port = await freePort()
+  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'scripts/projects.ts'],
+    { env: { ...process.env, HERMENEUT_PROJECTS_DIR: join(dir, 'ws'), HERMENEUT_ROOTS: root, HERMENEUT_PORT: String(port), HERMENEUT_AUTH_MODE: 'tailscale', HERMENEUT_ADMIN: 'owner@example.com', HERMENEUT_ORIGIN: `http://127.0.0.1:${port}` }, stdio: 'ignore' })
+  t.after(() => { child.kill(); rmSync(dir, { recursive: true, force: true }) })
+  const get = async (login?: string) => { try { const r = await fetch(`http://127.0.0.1:${port}/search?q=heliotrope`, { headers: login ? { 'Tailscale-User-Login': login } : {} }); return { status: r.status, text: await r.text() } } catch { return { status: 0, text: '' } } }
+  assert.ok(await until(async () => (await get('owner@example.com')).text.includes('Solo project')), 'the admin named in HERMENEUT_ADMIN is signed in by Tailscale identity')
+  assert.equal((await get()).status, 401, 'no identity header: not signed in')
+  assert.equal((await get('stranger@example.com')).status, 403, 'a tailnet user who is not a member is refused')
+})

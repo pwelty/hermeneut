@@ -4,6 +4,19 @@ What changed in Hermeneut, newest first, written for the people who run and use 
 
 ## Unreleased
 
+- Docker: `compose.yaml` now runs folder mode over one folder on the machine (`HERMENEUT_FOLDER` in `.env`, see
+  `.env.example`), the same thing `npm start` does. It replaces the older recipe for a hand-written
+  `config/sources.yaml`, which `npm run server` still runs.
+- Folder mode takes every option from the environment as well as the command line: `HERMENEUT_PORT`,
+  `HERMENEUT_AUTH_MODE`, `HERMENEUT_ADMIN` and `HERMENEUT_ORIGIN`.
+- Releases, not pushes to `main`, are what deploy: the `production` branch now follows the latest published release.
+  autodeploy holds a release that changes the database until you install it with
+  `autodeploy deploy hermeneut <sha> migrate`.
+- `docs/DEPLOY.md` is now the core install first, then how the author runs his own copy (Tailscale sidecar, copier,
+  automatic updates, off-site backups, monitoring) as add-ons. The Tailscale example reuses the core service.
+
+## 1.1.0 (2026-12-09)
+
 - Quick search: a search box in the header of every page (⌘K / Ctrl K or `/`) shows results as you type, with the
   matched words marked, tags and projects that match, typo tolerance and keyboard navigation. Built on Algolia's
   open-source Autocomplete library and Hermeneut's own index; nothing is sent anywhere.

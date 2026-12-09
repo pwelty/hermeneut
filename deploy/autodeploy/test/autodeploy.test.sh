@@ -97,4 +97,17 @@ check "concurrent run skips while one is deploying" '[ "$(cur)" = "$F" ] && grep
 exec 9>&-; run
 check "and deploys once the lock is free" '[ "$(cur)" = "$H" ]'
 
+sed -i.bak "s#^COMPATIBLE=.*#COMPATIBLE=false#" "$T/etc/apps.d/demo.conf"
+M=$(commit v9 healthy); run
+check "a release COMPATIBLE refuses is held" '[ "$(cur)" = "$H" ] && grep -q "failed=$M reason=compatibility" "$T/app/shared/receipts.log"'
+run
+check "and stays held on the next run" '[ "$(cur)" = "$H" ] && [ "$(grep -c "failed=$M reason=compatibility" "$T/app/shared/receipts.log")" = 1 ]'
+"$AD" deploy demo "$M" migrat > "$T/out" 2>&1 && rc=0 || rc=$?
+check "a mistyped approval word is refused" '[ "$rc" = 2 ] && [ "$(cur)" = "$H" ]'
+"$AD" deploy demo "$M" migrate > "$T/out" 2>&1 || true
+check "deploy <sha> migrate installs it, backup first" '[ "$(cur)" = "$M" ] && grep -q "migration_approved=$M" "$T/app/shared/receipts.log" && ls "$T"/app/shared/backups/auto/*-$H-before-$M-*.tar >/dev/null'
+N=$(commit v10 healthy); run
+check "the approval is for that release only" '[ "$(cur)" = "$M" ] && grep -q "failed=$N reason=compatibility" "$T/app/shared/receipts.log"'
+mv "$T/etc/apps.d/demo.conf.bak" "$T/etc/apps.d/demo.conf"
+
 echo; [ $fails = 0 ] && echo "All autodeploy checks passed." || { echo "$fails check(s) failed."; exit 1; }

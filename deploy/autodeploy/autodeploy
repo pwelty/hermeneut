@@ -12,6 +12,8 @@
 #   autodeploy resume <app>
 #   autodeploy retry <app>        forget the failed commit so the next run tries it again
 #   autodeploy rollback <app>     activate the previous release and pause, so the next run doesn't redeploy the head
+#   autodeploy deploy <app> <sha> [migrate]   deploy the production head now; `migrate` installs it even though
+#                                 COMPATIBLE refused it (a schema change), after you've read its notes; backup and CHECK still run
 #
 # App config (shell variables), e.g. apps.d/hermeneut.conf:
 #   REPO      ssh URL of the repository             BRANCH   branch to deploy (default production)
@@ -137,9 +139,12 @@ run_app() {
   git --git-dir="$CACHE" fetch -q --depth 1 "$REPO" "+refs/heads/$BRANCH:refs/heads/$BRANCH" || return 1
   [ "$(git --git-dir="$CACHE" rev-parse "refs/heads/$BRANCH")" = "$WANT" ] || { log "Branch moved while fetching; next run."; return 0; }
   unpack "$WANT" || { state_write failed "$WANT"; receipt "failed=$WANT reason=unpack running=${PREV:-none}"; return 1; }
-  if [ -n "$PREV" ]; then
+  if [ -n "$PREV" ] && [ "${3:-}" = migrate ]; then
+    log "Compatibility check skipped for $WANT: approved by hand (migrate)."; receipt "migration_approved=$WANT running=$PREV" || return 1
+  elif [ -n "$PREV" ]; then
     [ -n "$COMPATIBLE" ] && RELEASE=$DIR/releases/$WANT SHA=$WANT PREV=$PREV DIR=$DIR APP=$APP sh -c "$COMPATIBLE" || {
-      state_write failed "$WANT"; receipt "failed=$WANT reason=compatibility running=$PREV"; return 1; }
+      state_write failed "$WANT"; receipt "failed=$WANT reason=compatibility running=$PREV"
+      log "Held: $WANT changes what COMPATIBLE guards. After reading its notes: autodeploy deploy $APP $WANT migrate"; return 1; }
   fi
   if ! backup "$WANT"; then
     log "Backup failed, so $WANT was NOT deployed; ${PREV:-nothing} keeps running."
@@ -190,7 +195,9 @@ case $cmd in
     status=0
     for a in $(apps "$@"); do ( run_app "$a" ) || status=1; done
     exit $status ;;
-  deploy) valid_sha "${2:?full expected SHA}" || exit 1; run_app "${1:?app}" "$2" ;;
+  deploy) valid_sha "${2:?full expected SHA}" || exit 1
+    case ${3:-} in ''|migrate) ;; *) echo "The only word after the SHA is migrate."; exit 2;; esac
+    run_app "${1:?app}" "$2" "${3:-}" ;;
   status)
     for a in $(apps "$@"); do
       ( load "$a"

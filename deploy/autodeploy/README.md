@@ -1,13 +1,15 @@
-# autodeploy: merge to main, and it's live
+# autodeploy: publish a release, and it's live
 
-Merging a pull request into `main` deploys it to production, the way Vercel, Railway or Cloudflare do, without
-GitHub ever reaching into your network:
+Every Hermeneut release is installed on your server automatically, the way Vercel, Railway or Cloudflare deploy,
+without GitHub ever reaching into your network. This is how the author runs his own copy: the same repository, the
+same releases and the same steps as anyone else.
 
 1. **CI** (`.github/workflows/ci.yml`) runs `npm ci`, the typecheck, the tests and this folder's tests on every pull
-   request and every push to `main`. When `main` passes, it moves the `production` branch to that commit. A red
-   `main` never reaches production.
-2. **autodeploy** on the Docker host asks GitHub every minute, with a read-only deploy key, where `production` points.
-   When that's a commit it isn't running, it:
+   request and every push to `main`. Pushes to `main` are only tested. When a release is published on GitHub, CI
+   tests its commit again and, if it passes, moves the `production` branch to it, so `production` always points at
+   the latest release. A pre-release, a red release or an older version never reaches it.
+2. **autodeploy** on your Docker host asks GitHub every minute where `production` points (the repository is public,
+   so it needs no key). When that's a commit it isn't running, it:
    - acquires one app transaction lock shared with manual deployment, then atomically publishes a private unpack stage into `/srv/apps/<app>/releases/<sha>` without replacing an existing release;
    - refuses upgrades unless the app-specific `COMPATIBLE` hook establishes safe old-code reactivation;
    - takes a verified backup of the running version into `shared/backups/auto/` (last 5 kept). If the backup
@@ -18,8 +20,8 @@ GitHub ever reaching into your network:
    Each outcome is a line in `shared/receipts.log` and in `journalctl -u autodeploy`. With an optional GitHub token
    it also shows up as a deployment to `production` on the repository page.
 
-From merge to live is typically 2 to 4 minutes: about a minute of CI, up to a minute until the next check, then the
-build and health wait.
+From publishing a release to running it is typically 3 to 6 minutes: a few minutes of CI, up to a minute until the
+next check, then the build and health wait. To follow a fork instead, point `REPO` at it and give it the same CI.
 
 ## Day to day
 
@@ -30,9 +32,10 @@ Everything runs as root on the Docker host.
 | What's live, what's pending | `autodeploy status` |
 | Watch a deploy | `journalctl -fu autodeploy` |
 | History | `/srv/apps/hermeneut/shared/receipts.log` |
-| Roll back now | `autodeploy rollback hermeneut`: activates the previous release and pauses autodeploy for that app, so the next merge doesn't go out until you `autodeploy resume hermeneut`. Or revert the PR on GitHub, which goes through CI and deploys like any change. |
-| Hold deploys | `autodeploy pause hermeneut` / `autodeploy resume hermeneut` |
+| Roll back now | `autodeploy rollback hermeneut`: activates the previous release and pauses autodeploy for that app, so the next merge doesn't go out until you `autodeploy resume hermeneut`. Or publish a new release with the fix. |
+| Hold deploys (stay on this release) | `autodeploy pause hermeneut` / `autodeploy resume hermeneut` |
 | Try a failed commit again | `autodeploy retry hermeneut` |
+| Install a release that changes the database | `autodeploy deploy hermeneut <sha> migrate`, after reading its notes (see below) |
 | Manual deploy | `autodeploy deploy hermeneut <full-production-SHA>` (or `push.sh`): exact CI-promoted production head only; same backup/activation/check/rollback transaction, even while paused. For a prior accepted release use `rollback`, not an arbitrary archive. |
 | Crash/interrupted transaction | Pending intent fences new runs. First inspect/drain surviving Docker/activation children under the app lock and verify actual runtime; then `autodeploy reconcile hermeneut` checks current without reactivating or restoring data. This is an explicit operator action, not an automatic replay. |
 
@@ -76,7 +79,11 @@ The tool itself is the single file `autodeploy`, installed at `/usr/local/sbin/a
 
 `COMPATIBLE` is required before changing an existing app and before manual rollback. For Hermeneut it currently
 requires byte-identical `migrations/` and `src/db.ts`. Any changed SQL or migration runner is held for separate
-review of backward compatibility and recovery; it is not silently approved as additive. Other startup data rewrites
+review of backward compatibility and recovery; it is not silently approved as additive. `autodeploy status` shows the
+held release as failed and the log says so. Once you've read its notes, `autodeploy deploy <app> <sha> migrate`
+installs that one release anyway (still the exact production head, still with the backup, CHECK and automatic
+rollback; a `migration_approved=` receipt records it). The approval covers that release only. A later
+`autodeploy rollback` across it is refused by the same `COMPATIBLE` check: going back means restoring the backup. Other startup data rewrites
 also require app review: this predicate is deliberately conservative, not a generic proof of all application semantics.
 Reactivating an old image never restores the database or configuration. No automatic destructive DB restore is provided.
 Local predeploy archives do not replace scheduled off-host backups, verified restore drills or their monitoring.
@@ -115,7 +122,7 @@ autodeploy skips this.
 
 `sh deploy/autodeploy/test/autodeploy.test.sh` runs autodeploy against a throwaway repository and a fake app: first
 deploy, no redeploy, backup before upgrade, rollback of an unhealthy commit, no retry until asked, pause and resume,
-`rollback`, a busy app lock, a failed backup, and two runs at once (22 checks).
+`rollback`, a busy app lock, a failed backup, two runs at once, and a held schema change installed with `migrate` (27 checks).
 `python3 deploy/autodeploy/test/safety.test.py` adds 18 real-process regressions, including failing filesystem/archive
 prerequisites, receipt/state failures, receipt-free ACTIVATE, candidate/rollback CHECK and both directions of held-backup
 manual/automatic contention. The same tests fail unchanged original source at behavioral assertions.

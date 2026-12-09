@@ -2,6 +2,8 @@
 //   npm start -- --root ~/Projects [--root ~/Work] [--port 3000] [--identity you@localhost] [--setup]
 //   npm start -- --root /srv/projects --auth tailscale --identity you@github --origin https://host.tailnet.ts.net
 //     (server mode: trusts Tailscale-User-Login from Tailscale Serve on loopback; front it with `tailscale serve --bg --https=443 http://127.0.0.1:3000`)
+// Every option can also come from the environment, which is how the Docker image is run (compose.yaml): HERMENEUT_ROOTS,
+// HERMENEUT_PORT, HERMENEUT_AUTH_MODE (dev or tailscale), HERMENEUT_ADMIN (the identity) and HERMENEUT_ORIGIN.
 // Each immediate subdirectory of a root becomes a project with one read-only folder source. What is walked (file types,
 // folders and files skipped, top-level folders that aren't projects, git worktrees) comes from the HERMENEUT_* settings
 // in src/walk.ts, documented in docs/CONFIGURATION.md; roots come from --root (repeatable) or HERMENEUT_ROOTS. A project
@@ -19,6 +21,7 @@ import { discoverCandidates, STOP_FILE } from '../src/discovery.ts'
 import { walkSettings, skipProject, projectRules } from '../src/walk.ts'
 
 const arg = (k: string) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : undefined }
+const envOpt = (k: string) => process.env[k]?.trim() || undefined // empty (as Compose passes an unset setting) means unset
 const rootArgs = process.argv.flatMap((a, i) => a === '--root' && process.argv[i + 1] ? [process.argv[i + 1]] : [])
 const rootList = rootArgs.length ? rootArgs : (process.env.HERMENEUT_ROOTS ?? '').split(delimiter).map(r => r.trim()).filter(Boolean)
 const projectsRoots = [...new Set((rootList.length ? rootList : [join(homedir(), 'Projects')]).map(r => {
@@ -29,12 +32,13 @@ const projectsRoots = [...new Set((rootList.length ? rootList : [join(homedir(),
 const rootsLabel = projectsRoots.join(', ')
 const walk = walkSettings()
 const ws = resolve(process.env.HERMENEUT_PROJECTS_DIR ?? 'var/projects')
-const port = arg('port') ?? process.env.HERMENEUT_PORT ?? '3000'
-const auth = arg('auth') ?? 'dev'
-if (!['dev', 'tailscale'].includes(auth)) throw new Error('--auth must be dev or tailscale')
-if (auth === 'tailscale' && !arg('identity')) throw new Error('--auth tailscale needs --identity <your Tailscale login>')
-const identity = arg('identity') ?? `${userInfo().username.toLowerCase().replace(/[^a-z0-9._-]/g, '')}@localhost`
-const origin = arg('origin')
+const port = arg('port') ?? envOpt('HERMENEUT_PORT') ?? '3000'
+const auth = arg('auth') ?? envOpt('HERMENEUT_AUTH_MODE') ?? 'dev'
+if (!['dev', 'tailscale'].includes(auth)) throw new Error('--auth (HERMENEUT_AUTH_MODE) must be dev or tailscale')
+const givenIdentity = arg('identity') ?? envOpt('HERMENEUT_ADMIN')
+if (auth === 'tailscale' && !givenIdentity) throw new Error('--auth tailscale needs --identity (HERMENEUT_ADMIN) <your Tailscale login>')
+const identity = givenIdentity ?? `${userInfo().username.toLowerCase().replace(/[^a-z0-9._-]/g, '')}@localhost`
+const origin = arg('origin') ?? envOpt('HERMENEUT_ORIGIN')
 const q = (s: string) => JSON.stringify(s) // JSON strings are valid YAML double-quoted scalars
 /** Regenerates config/sources.yaml from the folders under the root right now (the admin's adoption of the current
  *  candidate list) and returns what was adopted. Writes only when the text changes; a running server's worker reloads it. */

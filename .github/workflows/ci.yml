@@ -1,11 +1,14 @@
-# Tests every pull request and every push to main. When main's tests and typecheck pass, the `production` branch is
-# moved to that commit; autodeploy on the Docker host (deploy/autodeploy) notices within a minute and deploys it, with a
-# backup first and an automatic rollback if the new version doesn't become healthy. A red main never reaches production.
+# Tests every pull request and every push to main. When a release is published on GitHub, its commit is tested again
+# and, if it passes, the `production` branch is moved to it. `production` therefore always points at the latest release:
+# autodeploy (deploy/autodeploy), on anyone's Docker host, notices within a minute and installs it, with a backup first
+# and an automatic rollback if the new version doesn't become healthy. Pushes to main are tested but never deployed.
 name: CI
 on:
   pull_request:
   push:
     branches: [main]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -30,8 +33,8 @@ jobs:
       - run: python3 deploy/autodeploy/test/up.test.py
 
   release:
-    # Only main, and only after the tests above passed.
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # Only a published (not pre-) release, and only after the tests above passed on its commit.
+    if: github.event_name == 'release' && !github.event.release.prerelease
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -41,11 +44,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - name: Move production to this commit
+      - name: Move production to this release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
         run: |
-          git fetch origin production 2>/dev/null || true
+          git fetch -q origin
+          # Releases are cut from main; a tag anywhere else is not deployed.
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$TAG ($GITHUB_SHA) is not on main; not deployed."; exit 1; }
+          # An older release (a patch to a previous version, say) never moves production backwards.
           if git rev-parse -q --verify origin/production >/dev/null && git merge-base --is-ancestor "$GITHUB_SHA" origin/production; then
-            echo "production already contains $GITHUB_SHA"; exit 0
+            echo "production already contains $TAG ($GITHUB_SHA)"; exit 0
           fi
           git push origin "$GITHUB_SHA:refs/heads/production"
-          echo "production -> $GITHUB_SHA; autodeploy deploys it within about a minute." >> "$GITHUB_STEP_SUMMARY"
+          echo "production -> $TAG ($GITHUB_SHA); autodeploy installs it within about a minute." >> "$GITHUB_STEP_SUMMARY"

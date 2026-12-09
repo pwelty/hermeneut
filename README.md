@@ -92,15 +92,18 @@ npm start -- --root ~/Projects --root ~/Work
 
 A list replaces the default, a list starting with `+` adds to it, and `none` empties it. Inside a project, a
 `hermeneut-exclude.txt` at its root keeps it out, and a `hermeneut.conf` adds or trims files. The full reference is in
-[docs/CONFIGURATION.md](docs/CONFIGURATION.md#projects-mode-settings); the Docker example takes the same settings in
-its `.env`.
+[docs/CONFIGURATION.md](docs/CONFIGURATION.md#projects-mode-settings); Docker takes the same settings in its `.env`.
 
 `npm run demo` starts a different sample with Git sources you can edit in the browser (disposable copies in
 `var/demo`).
 
-How you host it for other people is up to you. [docs/DEPLOY.md](docs/DEPLOY.md) has tips, and one worked example
-(Docker, Tailscale sign-in and a read-only Samba share, with optional monitoring and automatic deploys) that you can
-copy or ignore.
+### On a server
+
+`compose.yaml` runs the same thing in Docker over a folder on the machine: copy `.env.example` to `.env`, set
+`HERMENEUT_FOLDER`, and `docker compose up -d --build`. [docs/DEPLOY.md](docs/DEPLOY.md) covers sign-in for other
+people, backups and updating to new releases, and then how I run my own copy: on my tailnet as its own machine,
+reading projects from another server, updating itself to each release, backed up nightly and watched in Grafana. Those
+are add-ons on top of the same install, there to copy or ignore.
 
 ## Develop
 
@@ -164,8 +167,8 @@ everyone here follows `CODE_OF_CONDUCT.md`. Security problems go through `SECURI
 - [docs/INTERFACE.md](docs/INTERFACE.md): the screens, search grammar and the agent API.
 - [docs/SOURCE-PROTOCOL.md](docs/SOURCE-PROTOCOL.md): how scans and saves back to Git work, and what can go wrong.
 - [docs/DECISIONS.md](docs/DECISIONS.md): the choices made and why.
-- [docs/DEPLOY.md](docs/DEPLOY.md) and [docs/MONITORING.md](docs/MONITORING.md): optional tips and an example setup
-  for running it on a server.
+- [docs/DEPLOY.md](docs/DEPLOY.md) and [docs/MONITORING.md](docs/MONITORING.md): running it on a server, updates and
+  releases, and how I run mine.
 - [CHANGELOG.md](CHANGELOG.md): what changed.
 
 ## About the author

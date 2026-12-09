@@ -1,39 +1,54 @@
-# Private deployment recipe. The web container publishes only on the host loopback; Tailscale Serve on
-# the host terminates TLS and injects the verified Tailscale-User-Login header.
-#   export HERMENEUT_BUILD_SHA=$(git rev-parse HEAD)   # same shell for build and up, so the image tag matches
-#   docker compose build
-#   docker compose run --rm web node src/cli.ts admin bootstrap --identity you@example.com
-#   docker compose up -d
-#   tailscale serve --bg --https=443 http://127.0.0.1:3000
-# Note: with Docker port publishing the app sees the bridge gateway, not 127.0.0.1, so this recipe uses
-# host networking to keep the loopback-only identity boundary intact.
+# Hermeneut in Docker: the same folder mode as `npm start`, over one folder on this machine.
+#   docker compose up -d --build      then open http://127.0.0.1:3000
+# Settings come from a `.env` file next to this one (git-ignored); every one is optional. See docs/DEPLOY.md.
+#   HERMENEUT_FOLDER=/home/you/Projects   the folder whose folders become projects, mounted read-only (default: the samples)
+#   HERMENEUT_PORT=3000                   listens on 127.0.0.1 only
+#   HERMENEUT_FILE_TYPES, HERMENEUT_SKIP_DIRS, ...   what is read (docs/CONFIGURATION.md, "Projects mode settings")
+#   HERMENEUT_AUTH_MODE=tailscale, HERMENEUT_ADMIN=you@example.com, HERMENEUT_ORIGIN=https://hermeneut.<tailnet>
+#                                         to share it through Tailscale Serve on this machine instead of signing in as yourself
+# Host networking keeps the loopback-only sign-in boundary: Hermeneut listens on this machine's 127.0.0.1, which only
+# you (or the proxy you put in front of it) can reach. It needs Linux, or Docker Desktop with host networking turned on.
+# Add-ons, such as the Tailscale sidecar, copier and automatic updates the author runs, go on top: deploy/tailscale/.
+name: hermeneut
 services:
-  web:
+  hermeneut:
     build: { context: ., args: { HERMENEUT_BUILD_SHA: "${HERMENEUT_BUILD_SHA:-unknown}" } }
     image: hermeneut:${HERMENEUT_BUILD_SHA:-dev}
+    command: ["node", "scripts/projects.ts"]
     network_mode: host
-    env_file: .env
-    environment: { HERMENEUT_HOST: 127.0.0.1 }
+    restart: unless-stopped
+    environment:
+      HERMENEUT_ROOTS: /projects
+      HERMENEUT_PORT: ${HERMENEUT_PORT:-3000}
+      # Projects mode keeps its config and database here, so `docker compose exec hermeneut node src/cli.ts …` finds them.
+      HERMENEUT_PROJECTS_DIR: /data/projects
+      HERMENEUT_CONFIG_DIR: /data/projects/config
+      HERMENEUT_DATA_DIR: /data/projects/var
+      HERMENEUT_AUTH_MODE: ${HERMENEUT_AUTH_MODE:-dev}
+      HERMENEUT_ADMIN: ${HERMENEUT_ADMIN:-}
+      HERMENEUT_ORIGIN: ${HERMENEUT_ORIGIN:-}
+      HERMENEUT_FILE_TYPES: ${HERMENEUT_FILE_TYPES:-}
+      HERMENEUT_SKIP_DIRS: ${HERMENEUT_SKIP_DIRS:-}
+      HERMENEUT_SKIP_PROJECTS: ${HERMENEUT_SKIP_PROJECTS:-}
+      HERMENEUT_SKIP_WORKTREES: ${HERMENEUT_SKIP_WORKTREES:-}
+      HERMENEUT_EXCLUDE: ${HERMENEUT_EXCLUDE:-}
     volumes:
-      - hermeneut-data:/data
-      - ./config:/config            # sources.yaml read-only by policy; views.yaml written by the UI
-      # - /srv/notes:/srv/notes:ro  # each registered folder root, read-only
-    restart: unless-stopped
-    read_only: true
-    tmpfs: [/tmp]
-    security_opt: [no-new-privileges:true]
+      - data:/data
+      - ${HERMENEUT_FOLDER:-./examples/projects}:/projects:ro
     cap_drop: [ALL]
-  worker:
-    image: hermeneut:${HERMENEUT_BUILD_SHA:-dev}
-    command: ["node", "src/cli.ts", "worker"]
-    network_mode: host
-    env_file: .env
-    volumes: [hermeneut-data:/data, ./config:/config]
-    restart: unless-stopped
-    read_only: true
-    tmpfs: [/tmp]
     security_opt: [no-new-privileges:true]
-    cap_drop: [ALL]
-    depends_on: [web]
+    mem_limit: 2g   # the online backup copies the database inside this container (about 1 GB of index at 10,000 docs)
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+    healthcheck:
+      # Ready = database answers, migrations applied, known build revision.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + (process.env.HERMENEUT_PORT || 3000) + '/health/ready').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 5m
+      start_interval: 5s
+
 volumes:
-  hermeneut-data: {}
+  data: {}   # the index and settings; the index is rebuilt from the folder at any time
