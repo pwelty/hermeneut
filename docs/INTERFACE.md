@@ -20,7 +20,7 @@
 
 **Appearance `/appearance`:** theme switcher, semantic color tokens, typography, density, reading width and available shell/result templates. Preview before saving shared defaults; reset restores bundled theme values, not source data. Two required bundled treatments: `library-light` (compact two-pane discovery/library) and `reading-dark` (wide reading emphasis and collapsible navigation). They must differ in layout as well as palette. User-local overrides need not change shared defaults. Full custom templates are trusted repository code; explain where to extend them.
 
-**Sources `/sources`:** permitted source list, observed mode/revision, last attempt/success, counts and omissions; admin-only registration/config diagnostics, scan/rebuild controls and write-policy review. Never expose credentials. Explain why an editable source is temporarily unavailable. A failed source is not an empty successful source.
+**Sources `/sources`:** permitted source list, observed mode/revision, when each source last synced (relative, exact time on hover; a failing source also shows its last attempt), documents and how many are stale, counts and omissions; admin-only registration/config diagnostics, scan/rebuild controls and write-policy review. Never expose credentials. Explain why an editable source is temporarily unavailable. A failed source is not an empty successful source.
 
 **Operation `/operations/:id`:** durable status, exact target/ref, submitted diff/hash, actor and timestamps, commit/remote verification, index freshness, safe retry or recovery actions. A spinner is not a receipt. User can return after a restart or client disconnect.
 

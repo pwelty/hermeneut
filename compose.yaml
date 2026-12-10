@@ -32,6 +32,7 @@ services:
       HERMENEUT_SKIP_PROJECTS: ${HERMENEUT_SKIP_PROJECTS:-}
       HERMENEUT_SKIP_WORKTREES: ${HERMENEUT_SKIP_WORKTREES:-}
       HERMENEUT_EXCLUDE: ${HERMENEUT_EXCLUDE:-}
+      HERMENEUT_STALE_DAYS: ${HERMENEUT_STALE_DAYS:-}
     volumes:
       - data:/data
       - ${HERMENEUT_FOLDER:-./examples/projects}:/projects:ro

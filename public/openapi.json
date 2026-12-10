@@ -354,6 +354,19 @@
       "explode": true
      },
      {
+      "name": "freshness",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "stale",
+        "fresh"
+       ]
+      },
+      "description": "stale: files not changed in HERMENEUT_STALE_DAYS days (folder sources); fresh: everything else"
+     },
+     {
       "name": "path_prefix",
       "in": "query",
       "required": false,
@@ -394,7 +407,7 @@
       "schema": {
        "type": "string"
       },
-      "description": "relevance|title|path|observed_desc|native_date_desc"
+      "description": "relevance|title|path|observed_desc|native_date_desc|changed_desc|changed_asc"
      },
      {
       "name": "group_by",

@@ -4,6 +4,12 @@ What changed in Hermeneut, newest first, written for the people who run and use 
 
 ## Unreleased
 
+- Freshness: the Sources page, the sidebar, the top of a project's page and each document now say when the folder
+  was last synced ("4 minutes ago"). Behind the copier, the Sources page also shows when the share was last copied.
+- Stale documents: files not changed in 180 days are marked **stale** in results and on their page, counted per
+  source, and can be listed with the Freshness facet (`freshness=stale`) and sorted oldest first (`changed_asc`).
+  Set the age with `HERMENEUT_STALE_DAYS` (`0` turns it off). Results now show when each file last changed.
+
 ## 1.2.0 (2026-12-09)
 
 - Docker: `compose.yaml` now runs folder mode over one folder on the machine (`HERMENEUT_FOLDER` in `.env`, see

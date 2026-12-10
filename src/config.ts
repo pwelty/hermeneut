@@ -36,9 +36,9 @@ export interface SourcesConfig { schema_version: 1; workspace: string; scan: Sca
 export const LAYOUTS = ['library', 'reading'] as const
 export const RESULTS = ['list', 'cards', 'table'] as const
 export const DENSITIES = ['compact', 'comfortable'] as const
-export const SORTS = ['relevance', 'title', 'path', 'observed_desc', 'native_date_desc'] as const
+export const SORTS = ['relevance', 'title', 'path', 'observed_desc', 'native_date_desc', 'changed_desc', 'changed_asc'] as const
 export const GROUPS = ['none', 'project', 'source', 'tag', 'category'] as const
-export interface Filters { projects?: string[]; sources?: string[]; tags?: string[]; categories?: string[]; formats?: string[]; missing?: string[]; path_prefix?: string; date_field?: string; date_from?: string; date_to?: string }
+export interface Filters { projects?: string[]; sources?: string[]; tags?: string[]; categories?: string[]; formats?: string[]; missing?: string[]; freshness?: 'stale' | 'fresh'; path_prefix?: string; date_field?: string; date_from?: string; date_to?: string }
 export interface ViewDef { id: string; label: string; query: string; filters: Filters; sort?: typeof SORTS[number]; date_field?: string; layout?: typeof LAYOUTS[number]; results?: typeof RESULTS[number]; group_by: typeof GROUPS[number] }
 export interface NavEntry { id: string; label: string; view?: string; dynamic_group?: 'project' | 'source' | 'tag' | 'category'; parent?: string }
 export interface Appearance { tokens?: Record<string, string | number>; layout?: string; results?: string; density?: string }
@@ -242,7 +242,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
 function filterSpec(): Spec {
   return {
     projects: list(str(SLUG)), sources: list(str(SLUG)), tags: list(str()), categories: list(str()), formats: list(oneOf(['markdown', 'html', 'text'])),
-    missing: list(oneOf(['title', 'tags', 'categories', 'date'])), path_prefix: relPath, date_field: str(), date_from: str(DATE), date_to: str(DATE),
+    missing: list(oneOf(['title', 'tags', 'categories', 'date'])), freshness: oneOf(['stale', 'fresh']), path_prefix: relPath, date_field: str(), date_from: str(DATE), date_to: str(DATE),
   }
 }
 

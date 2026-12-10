@@ -32,6 +32,19 @@ read. Per project, two files at its root refine this: `hermeneut-exclude.txt` ke
 `hermeneut.conf` adds or removes files (format under *Sources schema* below). For anything finer, such as Git sources
 or several sources per project, write `config/sources.yaml` yourself and run the server directly.
 
+## Freshness
+
+Hermeneut shows when each folder was last synced (its last successful scan) on the Sources page, under the heading
+of a page narrowed to one project or source, in the sidebar (hover a project) and on each document. Behind the
+copier add-on (`HERMENEUT_MIRROR_STAMP`), the Sources page also says when the share was last copied, and a folder
+counts as synced no later than that copy.
+
+A document whose file hasn't changed in `HERMENEUT_STALE_DAYS` days (default `180`) is marked **stale** in results
+and on its page, can be filtered with `freshness=stale` (or `fresh`) and sorted with `changed_asc` / `changed_desc`.
+`0` turns stale marking off; anything but a whole number from 0 to 36500 stops start-up with a message. The age
+comes from the file's modification time, so it works for folder sources (both modes); Git sources have no per-file
+time and are never marked stale. Saved views can carry `freshness: stale` in their filters.
+
 ## Files and authority
 
 Use YAML as the single first-release configuration format. Safe parse; reject duplicate/unknown keys, custom tags, alias expansion bombs, invalid types and unresolved secret references without printing secret values. Configuration has `schema_version: 1`; future versions require explicit migration. JSON Schema or equivalent runtime schema must be shipped with the app, with example validation tests and friendly file/field/line errors.

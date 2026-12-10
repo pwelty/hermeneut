@@ -21,13 +21,16 @@ import { ignoredProjects, ignoredSet, ignoreProject, restoreProject } from './ig
 import { countResponse, metricsAccess, renderMetrics } from './metrics.ts'
 import { ConfigConflict, ConfigError, type Filters, type ViewDef, LAYOUTS, RESULTS, DENSITIES, SORTS, GROUPS, TOKEN_COLORS, FONT_IDS, SLUG } from './config.ts'
 import { type Theme, resolveAppearance, tokenCss } from './ui/theme.ts'
-import { page, RESULT_TEMPLATES, grouped, diffView, fmtTime, type NavGroup } from './ui/templates.ts'
+import { page, RESULT_TEMPLATES, grouped, diffView, fmtTime, timeAgo, staleBadge, type NavGroup } from './ui/templates.ts'
+import { staleDays, staleBefore, spanLabel, isStale, lastChanged } from './freshness.ts'
+import { statSync } from 'node:fs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 export interface AppOptions {
   authMode: 'tailscale' | 'dev' | 'test'; csrfSecret: string; themes: Map<string, Theme>; buildSha: string; devIdentity?: string
   kick?: () => void // run queued jobs promptly (embedded worker)
   workerStatus?: () => { heartbeat: string | null; queue_age_ms: number }
+  staleDays?: number // default HERMENEUT_STALE_DAYS (180; 0 turns stale marking off)
 }
 type Env = { Variables: { p: Principal; rid: string; api: boolean } }
 const PAGE_SIZES = [10, 25, 50, 100]
@@ -47,6 +50,21 @@ export function createApp(ctx: Ctx, opts: AppOptions) {
     // Sources that are their project's only source: the project name alone identifies them in breadcrumbs.
     sole: new Set(config.sources.sources.filter(s => config.sources.sources.filter(o => o.project === s.project).length === 1).map(s => s.id)),
   })
+  // Freshness: documents unchanged for longer than this are marked stale (src/freshness.ts).
+  const STALE_DAYS = opts.staleDays ?? staleDays()
+  const staleSpan = STALE_DAYS ? spanLabel(STALE_DAYS) : undefined
+  const cutoff = () => staleBefore(STALE_DAYS)
+  const staleCount = (sourceIds: string[]) => { const c = cutoff(); return c ? Number((db.prepare('SELECT count(*) n FROM documents WHERE source IN (SELECT value FROM json_each(?)) AND mtime IS NOT NULL AND mtime < ?').get(JSON.stringify(sourceIds), c) as any).n) : 0 }
+  // The copier add-on (deploy/tailscale) stamps a file after each full copy of the share; show it when configured.
+  const mirrorSynced = () => { const f = process.env.HERMENEUT_MIRROR_STAMP; if (!f) return undefined; try { return statSync(f).mtime.toISOString() } catch { return null } }
+  // Oldest successful scan among sources: a folder is only as current as its least recently read source, and, behind
+  // the copier, no more current than the copy it reads.
+  const lastSynced = (sourceIds: string[]) => {
+    let oldest: string | null = null
+    for (const id of sourceIds) { const t = sourceStatus(ctx, id).state?.last_success ?? null; if (!t) return null; if (!oldest || t < oldest) oldest = t }
+    const copy = mirrorSynced()
+    return copy === null ? null : copy && oldest && copy < oldest ? copy : oldest
+  }
   const csrfFor = (p: Principal) => createHmac('sha256', opts.csrfSecret).update(p.actor + ':' + p.workspace).digest('hex')
 
   // --- request plumbing ---------------------------------------------------------------------
@@ -157,7 +175,9 @@ export function createApp(ctx: Ctx, opts: AppOptions) {
       else if (n.dynamic_group === 'source') rows = db.prepare('SELECT source AS v, count(*) n FROM documents WHERE source IN (SELECT value FROM json_each(?)) GROUP BY source ORDER BY source').all(arg) as any[]
       else rows = db.prepare(`SELECT min(f.value) AS v, count(DISTINCT f.document) n FROM doc_facets f JOIN documents d ON d.id=f.document WHERE f.kind=? AND d.source IN (SELECT value FROM json_each(?)) GROUP BY f.folded ORDER BY f.folded LIMIT 100`).all(n.dynamic_group === 'tag' ? 'tag' : 'category', arg) as any[]
       const key = n.dynamic_group === 'project' ? 'projects' : n.dynamic_group === 'source' ? 'sources' : n.dynamic_group === 'tag' ? 'tags' : 'categories'
-      const items = rows.map(r => ({ href: `/search?${key}=${encodeURIComponent(r.v)}`, label: n.dynamic_group === 'project' ? L.project[r.v] ?? r.v : n.dynamic_group === 'source' ? L.source[r.v] ?? r.v : r.v, count: Number(r.n), current: current === `${key}:${r.v}`, ...(n.dynamic_group === 'project' ? { project: r.v } : {}) }))
+      const synced = (ids: string[]) => { const t = lastSynced(ids); return t ? `Last synced ${fmtTime(t)}` : undefined }
+      const items = rows.map(r => ({ href: `/search?${key}=${encodeURIComponent(r.v)}`, label: n.dynamic_group === 'project' ? L.project[r.v] ?? r.v : n.dynamic_group === 'source' ? L.source[r.v] ?? r.v : r.v, count: Number(r.n), current: current === `${key}:${r.v}`,
+        ...(n.dynamic_group === 'project' ? { project: r.v, title: synced(srcs.filter(id => config.source(id)?.project === r.v)) } : n.dynamic_group === 'source' ? { title: synced([r.v]) } : {}) }))
       if (items.length) groups.push({ id: n.id, label: n.label, items }) // empty dynamic groups are hidden
     }
     return groups
@@ -197,6 +217,7 @@ export function createApp(ctx: Ctx, opts: AppOptions) {
     const filters: Filters = { ...base }
     for (const k of ['projects', 'sources', 'tags', 'categories', 'formats', 'missing'] as const) { const v = arr(k); if (v.length) (filters as any)[k] = v }
     for (const k of ['path_prefix', 'date_field', 'date_from', 'date_to'] as const) if (q[k]) (filters as any)[k] = q[k].slice(0, 500)
+    if (q.freshness) { if (q.freshness !== 'stale' && q.freshness !== 'fresh') throw new HttpError(400, 'malformed', 'freshness must be stale or fresh'); filters.freshness = q.freshness }
     if (filters.date_from && !/^\d{4}-\d{2}-\d{2}$/.test(filters.date_from)) throw new HttpError(400, 'malformed', 'date_from must be YYYY-MM-DD')
     if (filters.date_to && !/^\d{4}-\d{2}-\d{2}$/.test(filters.date_to)) throw new HttpError(400, 'malformed', 'date_to must be YYYY-MM-DD')
     const text = q.q !== undefined ? q.q : view?.query ?? ''
@@ -208,13 +229,13 @@ export function createApp(ctx: Ctx, opts: AppOptions) {
     const sort = q.sort && (SORTS as readonly string[]).includes(q.sort) ? q.sort : view?.sort ?? config.views.defaults.sort
     const app = appearanceFor(c)
     return {
-      req: { q: text, filters, sort, date_field: filters.date_field ?? view?.date_field ?? config.views.defaults.date_field, page: pageN, page_size: size, sources: readable(p) },
+      req: { q: text, filters, sort, date_field: filters.date_field ?? view?.date_field ?? config.views.defaults.date_field, page: pageN, page_size: size, sources: readable(p), stale_before: cutoff() },
       view, results: q.results && (RESULTS as readonly string[]).includes(q.results) ? q.results : view?.results ?? app.results,
       layoutMode: view?.layout ?? app.layout, group: q.group_by && (GROUPS as readonly string[]).includes(q.group_by) ? q.group_by : view?.group_by ?? 'none',
     }
   }
   function coverageFor(p: Principal) {
-    return readable(p).map(id => { const st = sourceStatus(ctx, id); return { source: id, status: st.status, revision: st.state?.revision ?? null, last_success: st.state?.last_success ?? null } })
+    return readable(p).map(id => { const st = sourceStatus(ctx, id); return { source: id, status: st.status, revision: st.state?.revision ?? null, last_success: st.state?.last_success ?? null, stale_documents: staleCount([id]) } })
   }
 
   // --- website ----------------------------------------------------------------------------------
@@ -241,9 +262,9 @@ export function createApp(ctx: Ctx, opts: AppOptions) {
       ${err ? html`<div class="notice bad" role="alert"><strong>Search syntax:</strong> ${err}</div>` : ''}
       ${corrected.length ? html`<div class="notice" role="status">No exact matches for ${corrected.map((k, i) => html`${i ? ', ' : ''}<strong>${k.from}</strong>`)}. Showing results for ${corrected.map((k, i) => html`${i ? ', ' : ''}${k.to.map((w, j) => html`${j ? ' or ' : ''}<strong>${w}</strong>`)}`)}.</div>` : ''}
       ${res ? html`<h2 id="results-heading" tabindex="-1">${res.total === 1 ? '1 matching document' : `${res.total} matching documents`}${res.total ? html` <span class="muted small">page ${req.page} of ${lastPage}</span>` : ''}</h2>
-        ${fac ? html`<div class="facets">${facetBox('Projects', 'projects', fac.projects, v => L.project[v] ?? v)}${facetBox('Sources', 'sources', fac.sources, v => L.source[v] ?? v)}${facetBox('Tags', 'tags', fac.tags)}${facetBox('Categories', 'categories', fac.categories)}${facetBox('Formats', 'formats', fac.formats)}</div>` : ''}
+        ${fac ? html`<div class="facets">${facetBox('Projects', 'projects', fac.projects, v => L.project[v] ?? v)}${facetBox('Sources', 'sources', fac.sources, v => L.source[v] ?? v)}${facetBox('Tags', 'tags', fac.tags)}${facetBox('Categories', 'categories', fac.categories)}${facetBox('Formats', 'formats', fac.formats)}${facetBox('Freshness', 'freshness', fac.freshness, v => v === 'stale' ? `Stale (unchanged ${staleSpan}+)` : 'Changed recently')}</div>` : ''}
         ${res.total === 0 ? html`<div class="notice">${readable(p).length === 0 ? 'No sources are available to you yet. An administrator registers sources in config/sources.yaml and grants access.' : html`No documents match. <a href="/search">Clear the query and filters</a>.`}</div>` : ''}
-        ${res.items.length ? grouped(res.items, group, items => tpl({ items, sourceLabels: L.source, projectLabels: L.project, soleSources: L.sole }), L) : (res.total ? html`<p>This page is past the end of the results.</p>` : '')}
+        ${res.items.length ? grouped(res.items, group, items => tpl({ items, sourceLabels: L.source, projectLabels: L.project, soleSources: L.sole, staleSpan }), L) : (res.total ? html`<p>This page is past the end of the results.</p>` : '')}
         <nav class="pager" aria-label="Pagination">${req.page > 1 ? html`<a href="${qs({ page: req.page - 1 })}" rel="prev">← Previous</a>` : ''}${res.has_more ? html`<a href="${qs({ page: req.page + 1 })}" rel="next">Next →</a>` : ''}</nav>` : ''}
     </div>`
     if (c.req.header('HX-Request') && c.req.header('HX-Target') === 'results-region') return c.html(region)
@@ -259,11 +280,22 @@ export function createApp(ctx: Ctx, opts: AppOptions) {
         <label>Group <select name="group_by">${GROUPS.map(g => html`<option${g === group ? raw(' selected') : ''}>${g}</option>`)}</select></label>
         <button type="submit">Search</button><span class="htmx-indicator small muted" aria-hidden="true">Searching…</span>
       </form>
+      ${freshnessLine(req)}
       ${activeFilters.length ? html`<p class="small">Filters: ${activeFilters.join(' · ')} — <a href="/search${req.q ? '?q=' + encodeURIComponent(req.q) : ''}">clear filters</a></p>` : ''}
       <p class="small"><a href="/views/new?${new URL(c.req.url).searchParams.toString()}">Save this search as a view</a></p>
       ${region}`
     const cur = view ? `view:${view.id}` : (['projects', 'sources', 'tags', 'categories'] as const).map(k => (f as any)[k]?.length === 1 ? `${k}:${(f as any)[k][0]}` : '').find(Boolean) ?? ''
     return c.html(layout(c, view ? view.label : 'Search', body, cur))
+  }
+  // Under the heading of a page narrowed to one project or source: when it was last synced and how much has gone stale.
+  function freshnessLine(req: SearchRequest) {
+    const f = req.filters
+    const ids = f.sources?.length === 1 ? req.sources.filter(id => id === f.sources![0]) : f.projects?.length === 1 ? req.sources.filter(id => config.source(id)?.project === f.projects![0]) : []
+    if (!ids.length) return ''
+    const stale = staleCount(ids)
+    const u = new URLSearchParams(f.sources?.length === 1 ? { sources: f.sources[0] } : { projects: f.projects![0] })
+    u.set('freshness', 'stale'); u.set('sort', 'changed_asc')
+    return html`<p class="freshness small muted">Last synced ${timeAgo(lastSynced(ids))}${STALE_DAYS ? html` · ${stale ? html`<a href="/search?${u.toString()}">${stale === 1 ? '1 stale document' : `${stale} stale documents`}</a> (unchanged for over ${staleSpan})` : html`nothing unchanged for over ${staleSpan}`}` : ''}</p>`
   }
   app.get('/', searchPage)
   app.get('/search', searchPage)
@@ -329,6 +361,7 @@ export function createApp(ctx: Ctx, opts: AppOptions) {
       <div class="doc-meta"><dl>
         <dt>Origin</dt><dd>${L.project[doc.project] ?? doc.project}${L.sole.has(doc.source) ? '' : html` / ${L.source[doc.source] ?? doc.source}`} (${src.kind === 'git' ? html`Git <code>${src.branch}</code>` : 'filesystem version'}) / <code>${doc.path}</code></dd>
         <dt>Observed</dt><dd>${src.kind === 'git' ? html`commit <code>${(doc.revision ?? '').slice(0, 12)}</code>, committed ${fmtTime(doc.commit_time)}` : html`file modified ${fmtTime(doc.mtime)}`} · sha256 <code>${doc.hash.slice(0, 12)}</code> · indexed ${fmtTime(doc.observed_at)} · <span class="badge ${st.status === 'fresh' ? 'ok' : st.status === 'unavailable' ? 'bad' : 'warn'}">${st.status}</span>${doc.unstable ? html` <span class="badge warn">changing while read; last stable version shown</span>` : ''}</dd>
+        <dt>Freshness</dt><dd>${src.kind === 'folder' ? html`Changed ${timeAgo(lastChanged(doc))}${isStale(doc, cutoff()) ? html` ${staleBadge(staleSpan)} <span class="small muted">not changed in over ${staleSpan}</span>` : ''}` : html`Committed ${timeAgo(doc.commit_time)}`} · ${src.kind === 'folder' ? 'folder' : 'source'} last synced ${timeAgo(lastSynced([doc.source]))}</dd>
         ${dates.length ? html`<dt>Native dates</dt><dd>${dates.map((d: any) => html`${d.key}: ${d.raw}${d.iso ? '' : html` <span class="badge warn">unparsed</span>`} `)}</dd>` : ''}
         ${tags.length ? html`<dt>Tags</dt><dd>${tags.map((t: string) => html`<a class="tag" href="/search?tags=${encodeURIComponent(t)}">#${t}</a>`)}</dd>` : ''}
         ${cats.length ? html`<dt>Categories</dt><dd>${cats.map((t: string) => html`<a class="tag" href="/search?categories=${encodeURIComponent(t)}">${t}</a>`)}</dd>` : ''}
@@ -671,21 +704,24 @@ ${content}</textarea>
       const st = sourceStatus(ctx, id)
       const run = db.prepare('SELECT * FROM scan_runs WHERE source=? ORDER BY id DESC LIMIT 1').get(id) as any
       const docs = Number((db.prepare('SELECT count(*) n FROM documents WHERE source=?').get(id) as any).n)
-      return { src, st, run, docs }
+      return { src, st, run, docs, stale: staleCount([id]) }
     })
+    const mirror = mirrorSynced()
     const disc = admin ? discoveryCandidates() : null
     const ignored = admin ? ignoredProjects(db) : []
     const body = html`<h1>Sources</h1>
       ${admin && config.errors.length ? html`<div class="notice bad" role="alert"><strong>Configuration errors (last valid configuration remains active):</strong><ul>${config.errors.map(e => html`<li>${e.message}</li>`)}</ul></div>` : ''}
       ${rows.length === 0 ? html`<p class="notice">No sources are visible to you.</p>` : ''}
-      <div class="table-wrap"><table><thead><tr><th>Source</th><th>Observation</th><th>Status</th><th>Revision</th><th>Last attempt / success</th><th>Documents</th><th>Last scan</th><th>Editing</th>${admin ? html`<th>Actions</th>` : ''}</tr></thead><tbody>
-      ${rows.map(({ src, st, run, docs }) => html`<tr>
+      ${mirror !== undefined ? html`<p class="small">Copy of the projects share last updated ${timeAgo(mirror)}. Each folder below is read from that copy.</p>` : ''}
+      ${STALE_DAYS ? html`<p class="small muted">Documents not changed in over ${staleSpan} are marked <span class="badge stale">stale</span> (<code>HERMENEUT_STALE_DAYS</code>).</p>` : ''}
+      <div class="table-wrap"><table><thead><tr><th>Source</th><th>Observation</th><th>Status</th><th>Revision</th><th>Last synced</th><th>Documents</th><th>Last scan</th><th>Editing</th>${admin ? html`<th>Actions</th>` : ''}</tr></thead><tbody>
+      ${rows.map(({ src, st, run, docs, stale }) => html`<tr>
         <td><a href="/search?sources=${src.id}">${src.label}</a><br><span class="small muted">${L.project[src.project]} · ${src.id}</span></td>
         <td>${src.kind === 'git' ? html`Git branch <code>${src.branch}</code>${src.subdir ? html` / ${src.subdir}` : ''} (committed remote versions)` : 'Filesystem version (includes uncommitted files)'}</td>
         <td><span class="badge ${st.status === 'fresh' ? 'ok' : ['unavailable', 'never_scanned'].includes(st.status) ? 'bad' : 'warn'}">${st.status.replace('_', ' ')}</span>${st.state?.last_error ? html`<br><span class="small muted">${admin ? st.state.last_error : 'Last scan had problems'}</span>` : ''}</td>
         <td><code>${(st.state?.revision ?? '—').slice(0, 12)}</code></td>
-        <td class="small">${fmtTime(st.state?.last_attempt)}<br>${fmtTime(st.state?.last_success)}</td>
-        <td>${docs}</td>
+        <td class="small">${timeAgo(st.state?.last_success)}${st.state?.last_attempt && st.state.last_attempt !== st.state.last_success && (!st.state.last_success || st.state.last_attempt > st.state.last_success) && st.status !== 'scanning' ? html`<br><span class="muted">last tried ${timeAgo(st.state.last_attempt)}</span>` : ''}</td>
+        <td>${docs}${stale ? html`<br><a class="small stale-count" href="/search?sources=${src.id}&amp;freshness=stale&amp;sort=changed_asc">${stale} stale</a>` : ''}</td>
         <td class="small">${run ? html`${run.status}: ${run.indexed} parsed, ${run.unchanged} unchanged, ${run.excluded} excluded, ${run.errors} errors, ${run.deleted} removed${run.error_classes && run.error_classes !== '{}' ? html`<br>${Object.entries(JSON.parse(run.error_classes)).map(([k, v]) => `${k}: ${v}`).join(', ')}` : ''}` : 'never'}</td>
         <td class="small">${src.kind === 'folder' ? 'Read-only (folder editing not enabled)' : src.write.enabled ? html`${src.write.mode}${sourceAccess(db, p, src.id) === 'write' ? '' : ' (you: read only)'}<br>${admin ? src.write.push_effects : ''}` : 'Disabled'}</td>
         ${admin ? html`<td class="actions"><form method="post" action="/sources/${src.id}/scan">${csrfField(c)}<button class="secondary">Scan now</button></form><form method="post" action="/projects/${src.project}/ignore">${csrfField(c)}<button class="secondary" title="Hide ${L.project[src.project]} from search and stop scanning it">Ignore project</button></form></td>` : ''}
@@ -762,7 +798,7 @@ ${content}</textarea>
       const run = db.prepare('SELECT discovered, indexed, unchanged, excluded, errors, deleted, error_classes, status, finished_at FROM scan_runs WHERE source=? ORDER BY id DESC LIMIT 1').get(id) as any
       return { id, label: s.label, project: s.project, kind: s.kind, observation: s.kind === 'git' ? { mode: 'git-remote-branch', branch: s.branch, subdir: s.subdir || null } : { mode: 'filesystem' },
         status: st.status, revision: st.state?.revision ?? null, last_attempt: st.state?.last_attempt ?? null, last_success: st.state?.last_success ?? null,
-        documents: Number((db.prepare('SELECT count(*) n FROM documents WHERE source=?').get(id) as any).n), last_scan: run ? { ...run, error_classes: JSON.parse(run.error_classes ?? '{}') } : null,
+        documents: Number((db.prepare('SELECT count(*) n FROM documents WHERE source=?').get(id) as any).n), stale_documents: staleCount([id]), last_scan: run ? { ...run, error_classes: JSON.parse(run.error_classes ?? '{}') } : null,
         capability: { read: true, write: sourceAccess(db, p, id) === 'write' && s.write.enabled && s.kind === 'git', write_mode: s.kind === 'git' && s.write.enabled ? s.write.mode : 'disabled' } }
     })
     const configured = config.sources.sources.filter(s => s.enabled).length
@@ -786,7 +822,8 @@ ${content}</textarea>
       content: text, newline: /\r\n/.test(text) ? 'crlf' : 'lf', final_newline: /\n$/.test(text),
       title: doc.title, title_origin: doc.title_origin,
       native: { tags: JSON.parse(doc.tags), categories: JSON.parse(doc.categories), dates: JSON.parse(doc.dates), fields: JSON.parse(doc.native), diagnostics: JSON.parse(doc.diagnostics), extraction: { frontmatter: src.metadata.markdown_frontmatter, title_key: src.metadata.title_key, tags_key: src.metadata.tags_key, categories_key: src.metadata.categories_key, date_keys: src.metadata.date_keys, html_meta: src.metadata.html_meta, html_meta_delimiter: src.metadata.html_meta_delimiter ?? null, text_headers: src.metadata.text_headers } },
-      provenance: { observation: src.kind === 'git' ? 'git-remote-branch' : 'filesystem', revision: doc.revision, blob: doc.blob, sha256: doc.hash, commit_time: doc.commit_time, file_mtime: doc.mtime, observed_at: doc.observed_at, source_status: st.status, unstable: !!doc.unstable },
+      provenance: { observation: src.kind === 'git' ? 'git-remote-branch' : 'filesystem', revision: doc.revision, blob: doc.blob, sha256: doc.hash, commit_time: doc.commit_time, file_mtime: doc.mtime, observed_at: doc.observed_at, source_status: st.status, source_last_success: st.state?.last_success ?? null, unstable: !!doc.unstable },
+      freshness: { last_changed: lastChanged(doc), stale: isStale(doc, cutoff()), stale_after_days: STALE_DAYS || null },
       version: versionToken(doc, src),
       capability: { editable: doc.editable === 'yes' && sourceAccess(db, p, doc.source) === 'write', reason: doc.editable === 'yes' ? (sourceAccess(db, p, doc.source) === 'write' ? null : 'read-only access') : doc.editable },
       ...(c.req.query('rendered') === 'true' ? { rendered_html: renderDocument(doc.path, text, linkResolver(p, doc)) } : {}),

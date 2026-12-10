@@ -2,6 +2,7 @@
 // structured SQL with bound parameters. Raw user text never reaches SQL or FTS syntax.
 import type { DB } from './db.ts'
 import type { Filters } from './config.ts'
+import { lastChanged, isStale } from './freshness.ts'
 
 export class QuerySyntaxError extends Error { position: number; constructor(msg: string, position: number) { super(msg); this.position = position } }
 export interface Term { text: string; phrase: boolean; prefix: boolean; negated: boolean
@@ -69,8 +70,8 @@ export function toFts(p: Parsed): string {
   }).join(' OR ')
 }
 
-export interface SearchRequest { q: string; filters: Filters; sort?: string; date_field?: string; page: number; page_size: number; sources: string[] }
-export interface SearchItem { id: string; title: string; title_origin: string; project: string; source: string; path: string; media: string; tags: string[]; categories: string[]; dates: any[]; snippet: string; revision: string | null; hash: string; observed_at: string; mtime: string | null; commit_time: string | null; editable: boolean; unstable: boolean }
+export interface SearchRequest { q: string; filters: Filters; sort?: string; date_field?: string; page: number; page_size: number; sources: string[]; stale_before?: string | null }
+export interface SearchItem { id: string; title: string; title_origin: string; project: string; source: string; path: string; media: string; tags: string[]; categories: string[]; dates: any[]; snippet: string; revision: string | null; hash: string; observed_at: string; mtime: string | null; commit_time: string | null; editable: boolean; unstable: boolean; last_changed: string | null; stale: boolean }
 
 export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
 const likeEscape = (s: string) => s.replace(/[\\%_]/g, c => '\\' + c)
@@ -91,6 +92,9 @@ function whereClause(req: SearchRequest, args: any[]) {
     if (m === 'categories') w.push("d.categories='[]'")
     if (m === 'date') w.push("NOT EXISTS (SELECT 1 FROM doc_facets x WHERE x.document=d.id AND x.kind LIKE 'date:%')")
   }
+  // Stale: a known last change before the cutoff. Fresh: everything else, including documents with no known change time.
+  if (f.freshness === 'stale') { if (req.stale_before) { w.push('d.mtime IS NOT NULL AND d.mtime < ?'); args.push(req.stale_before) } else w.push('0') }
+  if (f.freshness === 'fresh' && req.stale_before) { w.push('(d.mtime IS NULL OR d.mtime >= ?)'); args.push(req.stale_before) }
   if (f.path_prefix) { w.push("(d.path = ? OR d.path LIKE ? ESCAPE '\\')"); args.push(f.path_prefix, likeEscape(f.path_prefix) + '/%') }
   if (f.date_field && (f.date_from || f.date_to)) {
     w.push(`EXISTS (SELECT 1 FROM doc_facets x WHERE x.document=d.id AND x.kind=? AND x.value >= ? AND x.value <= ?)`)
@@ -116,6 +120,8 @@ export function search(db: DB, req: SearchRequest, override?: Parsed) {
     case 'relevance': order = `(lower(d.title) = ?) DESC, (lower(d.path) = ? OR lower(d.path) LIKE ? ESCAPE '\\') DESC, bm25(fts, 10.0, 5.0, 4.0, 1.0), d.id`; orderArgs = [qlower, qlower, '%/' + likeEscape(qlower)]; break
     case 'path': order = 'd.source, d.path, d.id'; break
     case 'observed_desc': order = 'd.observed_at DESC, d.id'; break
+    case 'changed_desc': order = 'd.mtime IS NULL, d.mtime DESC, d.id'; break
+    case 'changed_asc': order = 'd.mtime IS NULL, d.mtime ASC, d.id'; break
     case 'native_date_desc': join = 'LEFT JOIN doc_facets nd ON nd.document=d.id AND nd.kind=?'; order = 'nd.value IS NULL, nd.value DESC, d.id'; break
     default: order = 'd.title COLLATE NOCASE, d.path, d.id'
   }
@@ -130,6 +136,7 @@ export function search(db: DB, req: SearchRequest, override?: Parsed) {
     tags: JSON.parse(r.tags), categories: JSON.parse(r.categories), dates: JSON.parse(r.dates),
     snippet: match ? partsHtml(snippetParts(r.text ?? '', match)) : escapeHtml((r.text ?? '').slice(0, 220).trim()) + ((r.text ?? '').length >= 220 ? '…' : ''),
     revision: r.revision, hash: r.hash, observed_at: r.observed_at, mtime: r.mtime, commit_time: r.commit_time, editable: r.editable === 'yes', unstable: !!r.unstable,
+    last_changed: lastChanged(r), stale: isStale(r, req.stale_before ?? null),
   }))
   return { items, total, page, page_size: size, has_more: page * size < total, applied: { q: req.q, parsed, filters: req.filters, sort } }
 }
@@ -336,5 +343,6 @@ export function facets(db: DB, req: SearchRequest) {
   const ids = `SELECT d.id ${from} WHERE ${where}`
   const count = (col: string) => db.prepare(`SELECT ${col} AS value, count(*) n FROM documents WHERE id IN (${ids}) GROUP BY ${col} ORDER BY n DESC, value`).all(...args) as any[]
   const facet = (kind: string) => db.prepare(`SELECT min(value) AS value, count(DISTINCT document) n FROM doc_facets WHERE kind=? AND document IN (${ids}) GROUP BY folded ORDER BY n DESC, value LIMIT 200`).all(kind, ...args) as any[]
-  return { projects: count('project'), sources: count('source'), formats: count('media'), tags: facet('tag'), categories: facet('category') }
+  const freshness = req.stale_before ? (db.prepare(`SELECT CASE WHEN mtime IS NOT NULL AND mtime < ? THEN 'stale' ELSE 'fresh' END AS value, count(*) n FROM documents WHERE id IN (${ids}) GROUP BY value ORDER BY value DESC`).all(req.stale_before, ...args) as any[]) : []
+  return { projects: count('project'), sources: count('source'), formats: count('media'), tags: facet('tag'), categories: facet('category'), freshness }
 }
