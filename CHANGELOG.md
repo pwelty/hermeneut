@@ -4,6 +4,8 @@ What changed in Hermeneut, newest first, written for the people who run and use 
 
 ## Unreleased
 
+## 1.3.0 (2026-12-10)
+
 - Freshness: the Sources page, the sidebar, the top of a project's page and each document now say when the folder
   was last synced ("4 minutes ago"). Behind the copier, the Sources page also shows when the share was last copied.
 - Stale documents: files not changed in 180 days are marked **stale** in results and on their page, counted per
