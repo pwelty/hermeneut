@@ -4,6 +4,8 @@ What changed in Hermeneut, newest first, written for the people who run and use 
 
 ## Unreleased
 
+## 1.5.0 (2026-12-18)
+
 - Searches are about 2.5 times quicker on a large library, and hold up other requests for that much less time. The
   counts beside the results (projects, formats, tags, freshness) used to run the search again for each list; they
   now share one. Stale counts per source read a new index instead of every document.
