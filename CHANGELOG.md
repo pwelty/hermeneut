@@ -4,6 +4,8 @@ What changed in Hermeneut, newest first, written for the people who run and use 
 
 ## Unreleased
 
+## 1.4.0 (2026-12-18)
+
 - Hermeneut keeps answering while it rescans your folders. Scans used to run inside the web process, so with many
   projects every page, search, readiness check and metrics scrape could wait several seconds each rescan cycle. In
   projects mode (including Docker) the scanner now runs as its own process; set `HERMENEUT_EMBEDDED_WORKER=1` to keep
