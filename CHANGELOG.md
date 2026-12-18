@@ -4,6 +4,11 @@ What changed in Hermeneut, newest first, written for the people who run and use 
 
 ## Unreleased
 
+- Searches are about 2.5 times quicker on a large library, and hold up other requests for that much less time. The
+  counts beside the results (projects, formats, tags, freshness) used to run the search again for each list; they
+  now share one. Stale counts per source read a new index instead of every document.
+- Upgrading adds that index (migration `004_documents_mtime.sql`); it is built in a few seconds at start-up.
+
 ## 1.4.0 (2026-12-18)
 
 - Hermeneut keeps answering while it rescans your folders. Scans used to run inside the web process, so with many

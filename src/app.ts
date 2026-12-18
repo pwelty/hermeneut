@@ -54,6 +54,8 @@ export function createApp(ctx: Ctx, opts: AppOptions) {
   const STALE_DAYS = opts.staleDays ?? staleDays()
   const staleSpan = STALE_DAYS ? spanLabel(STALE_DAYS) : undefined
   const cutoff = () => staleBefore(STALE_DAYS)
+  // One query for every source's count (coverage lists each readable source on every search).
+  const staleBySource = (sourceIds: string[]) => { const c = cutoff(); return new Map<string, number>(c ? (db.prepare('SELECT source, count(*) n FROM documents WHERE source IN (SELECT value FROM json_each(?)) AND mtime IS NOT NULL AND mtime < ? GROUP BY source').all(JSON.stringify(sourceIds), c) as any[]).map(r => [r.source, Number(r.n)]) : []) }
   const staleCount = (sourceIds: string[]) => { const c = cutoff(); return c ? Number((db.prepare('SELECT count(*) n FROM documents WHERE source IN (SELECT value FROM json_each(?)) AND mtime IS NOT NULL AND mtime < ?').get(JSON.stringify(sourceIds), c) as any).n) : 0 }
   // The copier add-on (deploy/tailscale) stamps a file after each full copy of the share; show it when configured.
   const mirrorSynced = () => { const f = process.env.HERMENEUT_MIRROR_STAMP; if (!f) return undefined; try { return statSync(f).mtime.toISOString() } catch { return null } }
@@ -235,7 +237,8 @@ export function createApp(ctx: Ctx, opts: AppOptions) {
     }
   }
   function coverageFor(p: Principal) {
-    return readable(p).map(id => { const st = sourceStatus(ctx, id); return { source: id, status: st.status, revision: st.state?.revision ?? null, last_success: st.state?.last_success ?? null, stale_documents: staleCount([id]) } })
+    const ids = readable(p), stale = staleBySource(ids)
+    return ids.map(id => { const st = sourceStatus(ctx, id); return { source: id, status: st.status, revision: st.state?.revision ?? null, last_success: st.state?.last_success ?? null, stale_documents: stale.get(id) ?? 0 } })
   }
 
   // --- website ----------------------------------------------------------------------------------

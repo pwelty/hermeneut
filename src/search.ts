@@ -334,15 +334,28 @@ export function suggest(db: DB, req: { q: string; sources: string[]; limit?: num
 }
 
 /** Facet counts over the same authorized matching set. */
+// SQLite's default (BINARY) order for text, so sorting here matches the ORDER BY the facets used to have.
+const binary = (a: string, b: string) => Buffer.compare(Buffer.from(String(a)), Buffer.from(String(b)))
+const byCount = (a: { value: string; n: number }, b: { value: string; n: number }) => b.n - a.n || binary(a.value, b.value)
+
+/** Counts per project, source, format, tag, category and freshness for everything the query matches. The matches are
+ *  found once (FTS is the expensive part) and every count reads that list, rather than each count running the match. */
 export function facets(db: DB, req: SearchRequest) {
   const parsed = parseQuery(req.q)
   const args: any[] = []
   const from = parsed.length ? 'FROM fts JOIN documents d ON d.rowid = fts.rowid' : 'FROM documents d'
   const where = (parsed.length ? 'fts MATCH ? AND ' : '') + whereClause(req, args)
   if (parsed.length) args.unshift(toFts(parsed))
-  const ids = `SELECT d.id ${from} WHERE ${where}`
-  const count = (col: string) => db.prepare(`SELECT ${col} AS value, count(*) n FROM documents WHERE id IN (${ids}) GROUP BY ${col} ORDER BY n DESC, value`).all(...args) as any[]
-  const facet = (kind: string) => db.prepare(`SELECT min(value) AS value, count(DISTINCT document) n FROM doc_facets WHERE kind=? AND document IN (${ids}) GROUP BY folded ORDER BY n DESC, value LIMIT 200`).all(kind, ...args) as any[]
-  const freshness = req.stale_before ? (db.prepare(`SELECT CASE WHEN mtime IS NOT NULL AND mtime < ? THEN 'stale' ELSE 'fresh' END AS value, count(*) n FROM documents WHERE id IN (${ids}) GROUP BY value ORDER BY value DESC`).all(req.stale_before, ...args) as any[]) : []
-  return { projects: count('project'), sources: count('source'), formats: count('media'), tags: facet('tag'), categories: facet('category'), freshness }
+  const stale = req.stale_before ?? null
+  const rows = db.prepare(`WITH m AS MATERIALIZED (SELECT d.id, d.project, d.source, d.media, d.mtime ${from} WHERE ${where})
+    SELECT 'project' AS k, project AS value, count(*) AS n FROM m GROUP BY project
+    UNION ALL SELECT 'source', source, count(*) FROM m GROUP BY source
+    UNION ALL SELECT 'media', media, count(*) FROM m GROUP BY media
+    UNION ALL SELECT 'freshness', CASE WHEN mtime IS NOT NULL AND mtime < ? THEN 'stale' ELSE 'fresh' END, count(*) FROM m WHERE ? IS NOT NULL GROUP BY 2
+    UNION ALL SELECT x.kind, min(x.value), count(DISTINCT x.document) FROM doc_facets x JOIN m ON m.id = x.document WHERE x.kind IN ('tag', 'category') GROUP BY x.kind, x.folded`)
+    .all(...args, stale, stale) as { k: string; value: string; n: number }[]
+  const pick = (k: string, limit = Infinity) => rows.filter(r => r.k === k).map(r => ({ value: r.value, n: Number(r.n) })).sort(byCount).slice(0, limit)
+  // Freshness is listed stale first, as before.
+  const freshness = pick('freshness').sort((a, b) => binary(b.value, a.value))
+  return { projects: pick('project'), sources: pick('source'), formats: pick('media'), tags: pick('tag', 200), categories: pick('category', 200), freshness }
 }
