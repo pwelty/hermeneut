@@ -23,6 +23,7 @@ Hermeneut serves Prometheus metrics at `/metrics`. The files in [`deploy/monitor
 | `hermeneut_sources_never_succeeded`, `hermeneut_scan_success_oldest_age_seconds` | Scan coverage |
 | `hermeneut_documents` | Documents in the index |
 | `hermeneut_mirror_last_sync_age_seconds` | Since the copier last finished a full copy of the projects share (-1 never) |
+| `hermeneut_event_loop_stall_seconds` | Longest time in the last minute that the web process couldn't answer anything (readiness, metrics, search) |
 | `hermeneut_http_responses_total{class}` | Responses by 2xx…5xx |
 
 ## Alerts

@@ -8,6 +8,20 @@ import { workerHeartbeat, queueAge } from './jobs.ts'
 
 const STATUSES = ['fresh', 'stale', 'degraded', 'unavailable', 'never_scanned', 'disabled'] as const
 const requests = new Map<string, number>()
+// How long this process's event loop was blocked: while it is, no request (readiness, metrics, search) is answered.
+// A 50 ms tick notes how late it fires; the gauge is the worst lateness in the last minute, so a scrape after the stall
+// still sees it.
+const STALL_TICK = 50, STALL_WINDOW = 60_000
+const stalls: [number, number][] = []
+let lastTick = performance.now()
+setInterval(() => {
+  const t = performance.now(), late = t - lastTick - STALL_TICK
+  lastTick = t
+  if (late > STALL_TICK) stalls.push([Date.now(), late])
+  while (stalls.length && stalls[0][0] < Date.now() - STALL_WINDOW) stalls.shift()
+}, STALL_TICK).unref()
+/** Worst event-loop stall in the last minute, in milliseconds. */
+export function worstStallMs() { const since = Date.now() - STALL_WINDOW; return stalls.reduce((m, [at, ms]) => (at >= since ? Math.max(m, ms) : m), 0) }
 
 /** Count one HTTP response by class (2xx…5xx). */
 export function countResponse(status: number) {
@@ -64,6 +78,7 @@ export function renderMetrics(ctx: Ctx, buildSha: string): string {
     try { a = Math.max(0, (nowMs - statSync(stamp).mtimeMs) / 1000) } catch { }
     metric('hermeneut_mirror_last_sync_age_seconds', 'gauge', 'Seconds since the copier last finished a full copy of the projects share (-1: never).', [['', a]])
   }
+  metric('hermeneut_event_loop_stall_seconds', 'gauge', 'Longest time in the last minute that the web process could not answer requests.', [['', +(worstStallMs() / 1000).toFixed(3)]])
   metric('hermeneut_http_responses_total', 'counter', 'HTTP responses by status class since start.', ['2xx', '3xx', '4xx', '5xx'].map(k => [`{class="${k}"}`, requests.get(k) ?? 0]))
   return lines.join('\n') + '\n'
 }

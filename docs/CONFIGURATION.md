@@ -17,6 +17,7 @@ deployment they go in `shared/.env`, and the copier and Hermeneut both read them
 | `HERMENEUT_SKIP_PROJECTS` | `*.zip` | Top-level folders under a root that aren't projects (globs on the folder name). |
 | `HERMENEUT_SKIP_WORKTREES` | `true` | Skip git worktrees (a folder whose `.git` is a file) at the top level and one level down: they repeat the docs of the checkout they came from. |
 | `HERMENEUT_READOPT_SECONDS` | `120` | How often the list of projects is re-read while serving; `0` turns it off. |
+| `HERMENEUT_EMBEDDED_WORKER` | `0` | Projects mode runs scans in a second process, so the web pages, readiness check and metrics keep answering while big folders are read. `1` runs them inside the web process instead (one process, but replies can wait for a scan). |
 | `HERMENEUT_PROJECTS_DIR` | `var/projects` | Where projects mode keeps its generated config and index. |
 
 Lists are comma separated. A list replaces the default; one starting with `+` is added to it, and `none` empties it.

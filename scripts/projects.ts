@@ -128,7 +128,10 @@ navigation:
 // Prefer the SHA baked into the container image; fall back to the checkout's HEAD.
 let sha = process.env.HERMENEUT_BUILD_SHA && process.env.HERMENEUT_BUILD_SHA !== 'unknown' ? process.env.HERMENEUT_BUILD_SHA : 'local'
 if (sha === 'local') try { sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { }
-const runEnv = { ...process.env, HERMENEUT_CONFIG_DIR: join(ws, 'config'), HERMENEUT_DATA_DIR: join(ws, 'var'), ...(auth === 'tailscale' ? { HERMENEUT_AUTH_MODE: 'tailscale', HERMENEUT_TRUSTED_PROXY: 'tailscale-serve' } : { HERMENEUT_AUTH_MODE: 'dev', HERMENEUT_DEV_IDENTITY: identity }), ...(origin ? { HERMENEUT_ORIGIN: origin } : {}), HERMENEUT_EMBEDDED_WORKER: '1', HERMENEUT_HOST: '127.0.0.1', HERMENEUT_PORT: port, HERMENEUT_BUILD_SHA: sha, NODE_NO_WARNINGS: '1' }
+// The worker runs as its own process, so scans never hold up the web process: readiness, metrics and search stay
+// responsive while a big folder is read. HERMENEUT_EMBEDDED_WORKER=1 keeps it inside the web process (one process).
+const embedded = process.env.HERMENEUT_EMBEDDED_WORKER === '1'
+const runEnv = { ...process.env, HERMENEUT_CONFIG_DIR: join(ws, 'config'), HERMENEUT_DATA_DIR: join(ws, 'var'), ...(auth === 'tailscale' ? { HERMENEUT_AUTH_MODE: 'tailscale', HERMENEUT_TRUSTED_PROXY: 'tailscale-serve' } : { HERMENEUT_AUTH_MODE: 'dev', HERMENEUT_DEV_IDENTITY: identity }), ...(origin ? { HERMENEUT_ORIGIN: origin } : {}), HERMENEUT_EMBEDDED_WORKER: embedded ? '1' : '0', HERMENEUT_HOST: '127.0.0.1', HERMENEUT_PORT: port, HERMENEUT_BUILD_SHA: sha, NODE_NO_WARNINGS: '1' }
 execFileSync(process.execPath, ['src/cli.ts', 'config:validate'], { env: runEnv, stdio: ['ignore', 'ignore', 'inherit'] })
 Object.assign(process.env, runEnv)
 const { runtime } = await import('../src/runtime.ts')
@@ -149,6 +152,7 @@ console.log(`Adopted ${adopted.length} projects from ${rootsLabel} (${skipped.le
 if (process.argv.includes('--setup')) process.exit(0)
 console.log(auth === 'tailscale' ? `Hermeneut: ${origin ?? `http://127.0.0.1:${port} behind Tailscale Serve`}  (admin ${identity} via Tailscale identity; read-only; rescans every 2 minutes)` : `Hermeneut: http://127.0.0.1:${port}  (signed in as ${identity}; loopback only; read-only; rescans every 2 minutes)`)
 const child = spawn(process.execPath, ['src/server.ts'], { env: runEnv, stdio: 'inherit' })
+const worker = embedded ? null : spawn(process.execPath, ['src/cli.ts', 'worker'], { env: runEnv, stdio: 'inherit' })
 // Keep adopting: a folder added to (or removed from) the root becomes (or stops being) a project within a few minutes,
 // with no restart. The server's worker reloads the regenerated config; a new project's source gets the admin's read grant.
 const readoptMs = Number(process.env.HERMENEUT_READOPT_SECONDS ?? 120) * 1000
@@ -166,5 +170,7 @@ if (readoptMs > 0) setInterval(() => {
     console.log(JSON.stringify({ level: 'info', msg: 'projects re-adopted', projects: next.adopted.length, added: added.map(p => p.name) }))
   } catch (e: any) { console.error(JSON.stringify({ level: 'error', msg: 're-adopt failed', error: String(e?.message ?? e).slice(0, 200) })) }
 }, readoptMs)
-for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => child.kill(sig))
-child.on('exit', code => process.exit(code ?? 0))
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { child.kill(sig); worker?.kill(sig) })
+// If either process stops, stop both, so the container restarts them together.
+child.on('exit', code => { worker?.kill('SIGTERM'); process.exit(code ?? 0) })
+worker?.on('exit', code => { child.kill('SIGTERM'); process.exit(code || 1) })

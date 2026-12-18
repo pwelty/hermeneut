@@ -29,6 +29,7 @@
     "admin": "node --disable-warning=ExperimentalWarning src/cli.ts admin",
     "demo": "node --disable-warning=ExperimentalWarning scripts/demo.ts",
     "bench": "node --disable-warning=ExperimentalWarning scripts/bench.ts",
+    "stall": "node --disable-warning=ExperimentalWarning scripts/stall.ts",
     "projects": "node --disable-warning=ExperimentalWarning scripts/projects.ts"
   },
   "dependencies": {

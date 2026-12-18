@@ -30,10 +30,15 @@ export async function runJob(ctx: Ctx, j: any) {
   } finally { clearInterval(hb) }
 }
 
+// Folder scans do their file work synchronously, so a run of due scans would hold the event loop for their total
+// duration. Yielding between jobs lets a web process that runs the worker (HERMENEUT_EMBEDDED_WORKER=1) answer
+// requests between scans instead of after all of them.
+const yieldToLoop = () => new Promise<void>(r => setImmediate(r))
+
 /** Run every currently due job to completion (used by tests, CLI and the embedded worker). */
 export async function drain(ctx: Ctx, max = 1000) {
   let n = 0
-  for (let j = claim(ctx.db); j && n < max; j = claim(ctx.db), n++) await runJob(ctx, j)
+  for (let j = claim(ctx.db); j && n < max; j = claim(ctx.db), n++) { await runJob(ctx, j); await yieldToLoop() }
   return n
 }
 
@@ -50,7 +55,7 @@ export function startWorker(ctx: Ctx, opts: { tickMs?: number; concurrency?: num
       if (ctx.config.reload()) purgeUnconfigured(ctx)
       if (acquireLease(ctx.db, 'scheduler', WORKER_ID, 120_000)) scheduleDueScans(ctx)
       expireRetained(ctx.db)
-      const workers = Array.from({ length: opts.concurrency ?? ctx.config.sources.scan.concurrency }, async () => { for (let j = claim(ctx.db); j && !stopped; j = claim(ctx.db)) await runJob(ctx, j) })
+      const workers = Array.from({ length: opts.concurrency ?? ctx.config.sources.scan.concurrency }, async () => { for (let j = claim(ctx.db); j && !stopped; j = claim(ctx.db)) { await runJob(ctx, j); await yieldToLoop() } })
       await Promise.all(workers)
     } catch (e: any) { console.error(JSON.stringify({ level: 'error', msg: 'worker tick failed', error: String(e?.message ?? e).slice(0, 200) })) }
     if (!stopped) timer = setTimeout(tick, opts.tickMs ?? 5000)

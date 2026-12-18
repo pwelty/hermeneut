@@ -4,6 +4,13 @@ What changed in Hermeneut, newest first, written for the people who run and use 
 
 ## Unreleased
 
+- Hermeneut keeps answering while it rescans your folders. Scans used to run inside the web process, so with many
+  projects every page, search, readiness check and metrics scrape could wait several seconds each rescan cycle. In
+  projects mode (including Docker) the scanner now runs as its own process; set `HERMENEUT_EMBEDDED_WORKER=1` to keep
+  one process. Where the worker does run inside the web process, it now lets requests through between scans.
+- New metric `hermeneut_event_loop_stall_seconds`: the longest the web process couldn't answer in the last minute.
+- `npm run stall` compares responsiveness with the worker inside and outside the web process, on a generated corpus.
+
 ## 1.3.0 (2026-12-10)
 
 - Freshness: the Sources page, the sidebar, the top of a project's page and each document now say when the folder
