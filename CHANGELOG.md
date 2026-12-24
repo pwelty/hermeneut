@@ -7,6 +7,8 @@ What changed in Hermeneut, newest first, written for the people who run and use 
 - Documentation brought up to date with 1.5.0: the web process and scanner as two processes, a map of the code, the
   freshness filter and sorts, which settings Docker's `.env` passes on, and which releases change the database. The
   Docker instructions now check out `production`, which is always the latest release.
+- `AGENTS.md` now covers picking the project up cold: what to read, how to test, how releases go out, and what's easy
+  to get wrong.
 
 ## 1.5.0 (2026-12-18)
 
