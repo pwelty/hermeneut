@@ -4,6 +4,10 @@ What changed in Hermeneut, newest first, written for the people who run and use 
 
 ## Unreleased
 
+- Documentation brought up to date with 1.5.0: the web process and scanner as two processes, a map of the code, the
+  freshness filter and sorts, which settings Docker's `.env` passes on, and which releases change the database. The
+  Docker instructions now check out `production`, which is always the latest release.
+
 ## 1.5.0 (2026-12-18)
 
 - Searches are about 2.5 times quicker on a large library, and hold up other requests for that much less time. The

@@ -6,8 +6,8 @@
 
 **Direction:** **Hono + htmx** and HTML-first interaction patterns, learning from, copying, or importing suitable external libraries, platforms and framework patterns. This stack choice is settled.
 
-**Engineering defaults:** TypeScript, Hono with server-rendered `hono/jsx`, htmx for HTML transport, Node current supported LTS with `@hono/node-server`, npm lockfile, SQLite with FTS5 for project-local search and operational state, and a maintained Markdown/parser/sanitizer/editor stack. Pin exact compatible versions in the implementation lockfile after checking official documentation. 
-Why this shape: the service needs ordinary filesystem and Git subprocess access beside its sources, not an edge-only runtime. Hono's server JSX is not React hydration. htmx enhances forms and result regions; a bounded editor island such as CodeMirror can own buffer/selection/undo without becoming a second application. SQLite keeps the derived index inside the project and avoids a mandatory paid service. A Postgres/search-engine substitution is allowed if measured acceptance or an actual deployment constraint earns it; preserve the source and API contracts.
+**Engineering defaults:** TypeScript, Hono with server-rendered `hono/html` tagged templates, htmx for HTML transport, Node current supported LTS with `@hono/node-server`, npm lockfile, SQLite with FTS5 for project-local search and operational state, and a maintained Markdown/parser/sanitizer/editor stack. Pin exact compatible versions in the implementation lockfile after checking official documentation.
+Why this shape: the service needs ordinary filesystem and Git subprocess access beside its sources, not an edge-only runtime. htmx enhances forms and result regions; a bounded editor island such as CodeMirror can own buffer/selection/undo without becoming a second application. SQLite keeps the derived index inside the project and avoids a mandatory paid service. A Postgres/search-engine substitution is allowed if measured acceptance or an actual deployment constraint earns it; preserve the source and API contracts.
 
 No new hosting account, paid search, Redis, queue broker, vector store, AI runtime, or framework rewrite is needed by this design. Private text never goes to Algolia or any external search provider without separate approval.
 
@@ -23,14 +23,32 @@ browser / authorized agent
      -> authorization + domain services
         -> SQLite (index, memberships, jobs, receipts)
         -> source adapters -> configured roots / Git remotes
-        -> validated presentation files -> server JSX + CSS
-worker (same image, separate command)
+        -> validated presentation files -> server-rendered HTML + CSS
+worker (same image, separate process)
   -> durable jobs -> same source adapters -> atomic index generations
 ```
 
-Search and type-ahead both run on SQLite FTS5 (`src/search.ts`). The index vocabulary (`fts_vocab`, an fts5vocab view, migration 003) supplies completions and typo candidates, so there is no second index to keep in step. Results are ranked and paged first, then only that page's rows are read; snippets and marks are cut in JavaScript from the first 200 KB of each page row, because FTS5's `snippet()` scores every match before sorting and takes seconds on large documents. The quick-search overlay is Algolia's Autocomplete (MIT), vendored as one file in `public/vendor/` (see its README) rather than an npm dependency, which would pull in Algolia's client libraries.
+Search and type-ahead both run on SQLite FTS5 (`src/search.ts`). The index vocabulary (`fts_vocab`, an fts5vocab view, migration 003) supplies completions and typo candidates, so there is no second index to keep in step. The counts beside the results (projects, sources, formats, tags, categories, freshness) all come from one run of the match, and stale counts per source read only an index on `documents(source, mtime)` (migration 004), never the document rows, whose text sits before `mtime`. Results are ranked and paged first, then only that page's rows are read; snippets and marks are cut in JavaScript from the first 200 KB of each page row, because FTS5's `snippet()` scores every match before sorting and takes seconds on large documents. The quick-search overlay is Algolia's Autocomplete (MIT), vendored as one file in `public/vendor/` (see its README) rather than an npm dependency, which would pull in Algolia's client libraries.
 
-One repository, one domain implementation, one database. Suggested layout: `src/{routes,domain,sources,search,render,auth,config,views,ui}`, `src/worker.ts`, `migrations/`, `config/`, `themes/`, `tests/{unit,integration,browser,fixtures}`, `scripts/`, `deploy/`, `var/`. Do not create a generic plugin framework first. Adapter interfaces cover enumerate/read/version/capabilities/save; unsupported save is explicit.
+**Web process and worker.** Folder scans do their file work synchronously, so a scan inside the web process holds up every request until it finishes. Projects mode (`scripts/projects.ts`, which `npm start` and Docker run) therefore starts the web process (`src/server.ts`) and the worker (`src/cli.ts worker`) separately, over the same SQLite file, and stops both if either stops. `HERMENEUT_EMBEDDED_WORKER=1` runs the worker inside the web process instead, as `npm run dev` and `npm run demo` do; it then lets requests through between jobs. `npm run server` starts no worker unless that is set, so run `npm run worker` beside it. `hermeneut_event_loop_stall_seconds` reports the longest recent stall, and `npm run stall` compares the two arrangements on a generated corpus.
+
+One repository, one domain implementation, one database. Where things are:
+
+| Path | What it holds |
+|---|---|
+| `src/app.ts` | Every route: the website and the JSON API |
+| `src/server.ts`, `src/worker.ts`, `src/cli.ts` | The web process, the job worker, the operator commands |
+| `src/runtime.ts`, `src/config.ts`, `src/db.ts`, `src/auth.ts` | Start-up from the environment, YAML validation, SQLite and migrations, members, grants and tokens |
+| `src/search.ts`, `src/freshness.ts` | Query grammar, ranking, facets, type-ahead; last-synced and stale rules |
+| `src/indexer.ts`, `src/jobs.ts`, `src/parse.ts`, `src/sources/` | Scans, the durable job queue, metadata and rendering, the folder and Git adapters |
+| `src/discovery.ts`, `src/walk.ts`, `src/projectconf.ts`, `src/ignore.ts` | Which folders are projects and what is read in them; projects an admin has ignored |
+| `src/edits.ts` | Saves back to Git sources |
+| `src/metrics.ts`, `src/backup.ts` | `/metrics`; online backup and restore |
+| `src/ui/`, `public/`, `themes/` | HTML templates, browser files and the OpenAPI description, themes |
+| `scripts/` | Projects mode, the demo, and the `bench` and `stall` measurements |
+| `migrations/`, `test/`, `examples/`, `deploy/` | Database changes, tests, samples, the author's deployment add-ons |
+
+Do not create a generic plugin framework first. Adapter interfaces cover enumerate/read/version/capabilities/save; unsupported save is explicit.
 
 `var/` is private, gitignored, mode 0700: `hermeneut.sqlite`, managed checkouts/objects, source snapshots, operation payloads, and temporary scan staging. Runtime state stays on a local volume owned by this project, never NFS SQLite or a second authored document repository. Source credentials are restricted mounted files/env references, outside versioned config. Document bytes and index contents must not enter logs or public build artifacts.
 

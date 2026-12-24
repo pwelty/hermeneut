@@ -1,6 +1,6 @@
 # Deploying Hermeneut
 
-Hermeneut is one Node process and a SQLite file over folders you already have. The project publishes the source and
+Hermeneut is a small Node app (a web process and a scanner) and a SQLite file over folders you already have. The project publishes the source and
 tagged releases; how you reach it, back it up, update it and watch it is your choice. This page has the core install,
 which is all you need, then how I run my own copy, as add-ons you can copy or ignore.
 
@@ -14,7 +14,7 @@ which is all you need, then how I run my own copy, as add-ons you can copy or ig
 
 ```sh
 git clone https://github.com/pwelty/hermeneut.git && cd hermeneut
-git checkout v1.1.0          # the latest release (see the Releases page), or stay on main for the newest
+git checkout production      # the latest release; or a version tag, or stay on main for the newest
 cp .env.example .env         # set HERMENEUT_FOLDER to your folder; every other line is optional
 docker compose up -d --build # then open http://127.0.0.1:3000
 ```
@@ -46,6 +46,7 @@ Each release has a version, a git tag (`v1.1.0`), notes on the GitHub Releases p
 - **Update by hand:** take a backup, then `git fetch --tags && git checkout <new tag> && docker compose up -d --build`
   (or `git pull` and `npm ci` for `npm start`). The database migrates itself at start-up. Migrations only move
   forward, so going back to an older version means restoring the backup taken before the update.
+  The changelog says when a release changes the database (1.1.0 and 1.5.0 do).
 - **Update automatically:** the `production` branch on GitHub always points at the latest release (CI moves it only
   when a release is published and its tests pass), so anything that follows a branch can follow releases. My own
   server does that with autodeploy, below; a scheduled `git pull` of `production` works too.
@@ -90,7 +91,7 @@ Three containers share one network namespace, the Tailscale sidecar's. No host p
 |---|---|
 | `ts` | Joins your tailnet as its own machine (`hermeneut` by default) and serves `https://hermeneut.<tailnet>` to `127.0.0.1:3000` with Tailscale Serve. Funnel is off. |
 | `mirror` | Copies the projects' Markdown, HTML and plain text from the read-only Samba share every 2 minutes (rclone's SMB client, unprivileged). |
-| `hermeneut` | Indexes that copy and serves the site on `127.0.0.1:3000`. Web server and scanner in one process. |
+| `hermeneut` | Indexes that copy and serves the site on `127.0.0.1:3000`. The web server and the scanner are two processes in this container, so pages keep answering during a scan; if either stops, the container restarts both. |
 
 **Why a copy and not a mount.** The copier runs in the sidecar's namespace, where the file server is reachable over
 the tailnet, so the Docker host itself needs no tailnet access, no CIFS helper and no `CAP_SYS_ADMIN`.
@@ -108,8 +109,9 @@ dependency folders (`node_modules`, `vendor`, `dist`, `build`, `public`, `target
 on), git worktrees (which repeat their main checkout), top-level `*.zip` folders, hidden folders, `secrets/` and
 `credentials/`. To change any of that, set the `HERMENEUT_FILE_TYPES`, `HERMENEUT_SKIP_DIRS`,
 `HERMENEUT_SKIP_PROJECTS`, `HERMENEUT_SKIP_WORKTREES` and `HERMENEUT_EXCLUDE` lines in `shared/.env` (see
-[CONFIGURATION.md](CONFIGURATION.md#projects-mode-settings)); the copier and Hermeneut both follow them, and the next
-`up.sh` (or `docker compose up -d`) applies them.
+[CONFIGURATION.md](CONFIGURATION.md#projects-mode-settings)); the copier and Hermeneut both follow them (except
+`HERMENEUT_EXCLUDE`, which only Hermeneut applies: those files are copied but not indexed), and the next `up.sh`
+(or `docker compose up -d`) applies them.
 
 - A folder holding `hermeneut-exclude.txt` stays home: only that file is copied, so Hermeneut reports the project as
   opted out. Adding it later removes the project's documents within a few minutes.

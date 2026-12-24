@@ -6,7 +6,7 @@
 
 **Library `/`:** source/project navigation at left, global search and selected view at top, results and reader in the main area. Default to useful content, not an administration dashboard. Empty first run explains source registration; empty query results retain filters and offer clearing them. A compact coverage indicator exposes stale/unavailable sources without dominating reading.
 
-**Search `/search`:** query, filters, sort, result mode and page in the URL. Browser Back restores query/page/selection. Show title/fallback, origin project/source/path, relevant excerpt, native tags when present and freshness. Selecting a result opens the actual document. Results can be list/cards/table; no invented summaries. Facets and counts are computed only over authorized eligible documents.
+**Search `/search`:** query, filters, sort, result mode and page in the URL. Browser Back restores query/page/selection. Show title/fallback, origin project/source/path, relevant excerpt, native tags when present and freshness. Selecting a result opens the actual document. Results can be list/cards/table; no invented summaries. Facets (projects, sources, tags, categories, formats, freshness) and counts are computed only over authorized eligible documents.
 
 **Quick search (every page):** a search box in the header, opened by click, ⌘K / Ctrl K or `/`, shows results as you type in an overlay: up to seven documents (title and a short excerpt with the matched words marked, then project and path), tags and projects that start with the last word, and a link to every result on the Search page. Arrow keys move, Enter opens, Esc closes. The word being typed matches the words it could become (the most common index terms starting with it; a one-letter word matches titles, headings and paths only); a word the index doesn't know, or barely knows, also matches its nearest spellings (one typo from 4 letters, two from 8, first letter fixed), and the overlay says so. Documents whose title has every word come first, then bm25. The UI is Algolia's open-source Autocomplete library (MIT, `public/vendor/`, no Algolia service); data comes from `GET /search/suggest?q=`, JSON under the same session and source permissions as the website. Without JavaScript the box is absent and `/search` works as before.
 
@@ -43,7 +43,7 @@ All API paths below are under `/api/v1`; JSON responses identify `schema_version
 | Method/path | Request and behavior |
 |---|---|
 | GET `/sources` | Paginated accessible source registry plus observation mode, capability and coverage; never credentials or hidden roots. |
-| GET `/search` | `q`, filter arrays, sort, page/page_size; same semantics/results as browser. |
+| GET `/search` | `q`, filter arrays, `freshness` (`stale` or `fresh`), sort, page/page_size; same semantics/results as browser. |
 | GET `/documents/:id` | Source text, media type, source-native metadata with extraction provenance, origin/path, observed revision/hash, freshness, version token and capability. Option `rendered=true` returns sanitized HTML too. |
 | POST `/documents/:id/edits` | JSON `expected_version`, `content`, `commit_message`, `idempotency_key`; 202 accepted with operation URL, or validation/conflict response. No-op returns 200 unchanged. |
 | GET `/operations/:id` | Current state and authorized recovery/commit/verification details; retained content only to authorized actor/editor. |

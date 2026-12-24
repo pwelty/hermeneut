@@ -11,8 +11,8 @@ built for. It works just as well for any other way you file things.
 
 ![Searching for "how to" across five made-up projects](docs/screenshots/search.png)
 
-- **One search over everything.** Phrases, `OR`, `-exclusions`, and filters by project, tag, category and format, with
-  the matching words highlighted. Every result says which project and file it came from.
+- **One search over everything.** Phrases, `OR`, `-exclusions`, and filters by project, tag, category, format and
+  freshness, with the matching words highlighted. Every result says which project and file it came from.
 - **Your metadata, not ours.** Tags and dates come only from the files themselves: Markdown front matter, HTML
   `<meta name="keywords">`, or a `Tags: a, b` first line in a text file. Nothing is inferred or invented.
 - **Folders come and go by themselves.** Each folder under the root shows up on its own (the app calls them
@@ -122,9 +122,10 @@ built-in `node:sqlite`. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) maps the co
 
 | Command | Purpose |
 |---|---|
-| `npm run server` | Web process for a hand-written `config/sources.yaml`. Binds 127.0.0.1; `HERMENEUT_EMBEDDED_WORKER=1` runs jobs in-process. |
+| `npm run server` | Web process for a hand-written `config/sources.yaml`. Binds 127.0.0.1; `HERMENEUT_EMBEDDED_WORKER=1` runs jobs in-process; otherwise run `npm run worker` beside it. |
 | `npm run worker` | Durable worker: scans every `interval_seconds`, edit jobs, recovery at start. |
 | `npm run config:validate [files]` | Check `config/sources.yaml` and `config/views.yaml`, with file, field and line in each error. |
+| `npm run bench` / `npm run stall` | Measure search speed, and how well pages answer during scans, on generated documents. |
 | `npm run scan -- [--source id]` / `npm run rebuild` | Scan now; rebuild the derived index. |
 | `npm run admin -- bootstrap --identity you@example.com` | First admin for an empty workspace. |
 | `npm run admin -- member add --as ADMIN --identity X --role reader\|editor\|admin [--agent]` | Membership; also `member role`, `member remove`. |

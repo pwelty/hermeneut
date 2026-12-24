@@ -5,8 +5,10 @@
 ## Projects mode settings
 
 Projects mode (`npm start`, and the Docker example) needs no YAML. It walks one or more folders of project
-folders and is tuned with environment variables, all optional. The defaults suit most machines. In the Docker
-deployment they go in `shared/.env`, and the copier and Hermeneut both read them.
+folders and is tuned with environment variables, all optional. The defaults suit most machines. In Docker they go in the
+`.env` next to `compose.yaml` (in the author's Tailscale setup, `shared/.env`, which the copier reads too). The core
+`compose.yaml` passes on the settings listed in `.env.example`; to change another one, such as
+`HERMENEUT_EMBEDDED_WORKER` or `HERMENEUT_READOPT_SECONDS`, add it to the service's `environment`.
 
 | Variable | Default | What it does |
 |---|---|---|
@@ -52,7 +54,7 @@ Use YAML as the single first-release configuration format. Safe parse; reject du
 
 - `config/sources.yaml`: workspace/project/source roots, eligibility and capability/push policy. Admin/operator maintained. No web path field can expand host access beyond this file.
 - `config/views.yaml`: shared queries, filters, navigation and presentation defaults. UI changes are persisted atomically back to this file, not only to database settings.
-- `themes/<id>/theme.yaml`, token CSS and registered JSX templates: trusted project-owned presentation assets. Full templates are code reviewed/deployed; everyday tokens/layout selections can change without a build.
+- `themes/<id>/theme.yaml`, token CSS and registered HTML templates: trusted project-owned presentation assets. Full templates are code reviewed/deployed; everyday tokens/layout selections can change without a build.
 - Environment/restricted secret files: credentials and origin/identity settings. Config names credential references, never credentials.
 
 All file mutations use an expected content hash, per-file lock and atomic same-directory replacement. A UI save whose config changed externally returns conflict, retaining the proposed settings. Invalid externally edited config leaves the last valid generation active and shows an admin error; initial boot with invalid config fails readiness. Source access revocation is immediate when a valid config is activated; stale index bytes are not still served under old grants.
@@ -99,9 +101,9 @@ Top level `schema_version: 1`, `workspace` matching source config, `default_them
 
 `appearance` is a map keyed by allowed theme ID, with each value containing optional `tokens` (validated against the theme token contract below), `layout`, `results` and `density` using the defaults enums. It stores shared UI/API overrides in `config/views.yaml`, never rewrites a theme manifest. Resolution: bundled/trusted theme manifest → shared `appearance[theme_id]` overrides → optional current-browser theme/density preference. View-specific layout/result choices override the shared layout/results for that view; personal preferences cannot change shared colors or document data. Reset a theme removes only that theme’s shared override object after confirmation, restoring its manifest values; it does not erase views or personal preferences. Save/reset uses the expected hash of `config/views.yaml`. Token colors use hex RGB/RGBA only; font stacks select registered bundled/system font IDs, not arbitrary CSS.
 
-`defaults`: `layout` enum `library|reading`; `results` enum `list|cards|table`; `density` enum `compact|comfortable`; `sort` enum `relevance|title|path|observed_desc|native_date_desc`. `native_date_desc` requires `date_field` alongside `sort` in the defaults or view object; this names one configured native date key, not an observation field. A view inherits the default selector only if it omits its own. Missing dates sort last. Sorting never converts observation time into a native date.
+`defaults`: `layout` enum `library|reading`; `results` enum `list|cards|table`; `density` enum `compact|comfortable`; `sort` enum `relevance|title|path|observed_desc|native_date_desc|changed_desc|changed_asc` (the last two by when the file last changed; see *Freshness*). `native_date_desc` requires `date_field` alongside `sort` in the defaults or view object; this names one configured native date key, not an observation field. A view inherits the default selector only if it omits its own. Missing dates sort last. Sorting never converts observation time into a native date.
 
-Each view: `id`, `label`, `query` string (empty permitted), `filters` object, `sort`, `layout`, `results`, `group_by` enum `none|project|source|tag|category`. Filters: arrays `projects`, `sources`, `tags`, `categories`, `formats` (`markdown|html|text`); optional `missing` array of `title|tags|categories|date`; optional `path_prefix`; optional native date `date_field`, `date_from`, `date_to` ISO dates. OR within a filter array, AND between filter dimensions; tag/category multi-selection uses OR. No arbitrary SQL, scripts, fixed member document IDs, or per-document annotations.
+Each view: `id`, `label`, `query` string (empty permitted), `filters` object, `sort`, `layout`, `results`, `group_by` enum `none|project|source|tag|category`. Filters: arrays `projects`, `sources`, `tags`, `categories`, `formats` (`markdown|html|text`); optional `missing` array of `title|tags|categories|date`; optional `freshness` (`stale|fresh`); optional `path_prefix`; optional native date `date_field`, `date_from`, `date_to` ISO dates. OR within a filter array, AND between filter dimensions; tag/category multi-selection uses OR. No arbitrary SQL, scripts, fixed member document IDs, or per-document annotations.
 
 Navigation entries require `id` (the same slug syntax as source IDs) and `label`, and exactly one of `view` (existing view ID) or `dynamic_group` (`project|source|tag|category`). Optional `parent` names another navigation entry with `dynamic_group`; no cycles, unknown parent IDs or duplicate IDs. Reject both/neither target fields. Native groups appear/disappear as accessible corpus changes. Empty groups are hidden; configured empty saved views remain visible with an empty-state explanation. Labels describe navigation, not classifications. Personal theme/density overrides may live in browser preference storage; shared state remains in this file.
 

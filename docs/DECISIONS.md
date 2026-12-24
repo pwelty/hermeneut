@@ -19,7 +19,7 @@ These are specification recommendations. A contributor may replace an ordinary c
 
 | Decision | Default and reason |
 |---|---|
-| Runtime/UI | TypeScript + Hono + server JSX + htmx, Node LTS for ordinary Git/filesystem access. Bounded editor component; no whole-app SPA. |
+| Runtime/UI | TypeScript + Hono + server-rendered HTML + htmx, Node LTS for ordinary Git/filesystem access. Bounded editor component; no whole-app SPA. |
 | Search/state | SQLite FTS5 and private project-local state; rebuildable search, no paid hosted dependency or private-data export. |
 | Config | YAML, split source/capability config from views/presentation; safe schemas, versioning and optimistic config saves. |
 | Source observation | Immutable committed remote Git branches for editable Git content; registered filesystem roots for working notes. Never silently conflate remote and dirty local versions. |
@@ -66,4 +66,4 @@ Ordinary engineering choices made while building; each preserves the SPEC invari
 | Search ranking | FTS5 `bm25(title 10, headings 5, path 4, body 1)` with exact-title and exact-path boosts and document-ID tie-break; path text is indexed both raw and split on `/ - _ .`; `unicode61 remove_diacritics 2` folds case and diacritics. |
 | views.yaml writes | UI/API saves round-trip the file through the YAML library, validate, then atomically replace. Comments in `views.yaml` are not preserved by UI saves (documented limitation); `sources.yaml` is never written by the app. |
 | Personal preferences | Theme and density stored in HttpOnly cookies, not localStorage; shared values only in `views.yaml`. |
-| Dependencies (all permissive) | hono 4.13.19 (MIT), @hono/node-server 2.1.11 (MIT), htmx.org 2.0.11 (0BSD), yaml 2.9.1 (ISC), marked 18.2.1 (MIT), sanitize-html 2.18.2 (MIT), htmlparser2 12.0.0 (MIT), diff 9.0.0 (BSD-3-Clause), minimatch 11.0.9 (BlueOak-1.0.0).  |
+| Dependencies (all permissive) | hono 4.13.19 (MIT), @hono/node-server 2.1.11 (MIT), htmx.org 2.0.11 (0BSD), yaml 2.9.1 (ISC), marked 18.2.1 (MIT), sanitize-html 2.18.2 (MIT), htmlparser2 12.0.0 (MIT), diff 9.0.0 (BSD-3-Clause), minimatch 11.0.12 (BlueOak-1.0.0).  |
